@@ -113,9 +113,43 @@
 
 ---
 
-## 五、离线构建、测试与车机部署
+## 五、安装与构建（普通用户免编译直刷 / 开发者自行编译）
 
-### 1. 主机单元测试（无需交叉工具链）
+> **⚠️ 安全铁律**：安装插件需要临时将根分区 `/` 挂载为可写（`rw`），**写完并校验后必须立即确认已恢复只读（`ro`），绝对不要在 `/` 处于 `rw` 状态时熄火断电！**
+
+### 方式 A：普通用户免编译直刷（无需配置编译环境）
+
+如果你只需要在同平台车机上直接使用，无需安装 Zig 或配置编译链，可直接到 **[Releases 页面](https://github.com/cerary/MINI-EntryNav2-JCW-Gauge/releases/latest)** 下载已编译好的直刷包 **`GaugeApp-JCW-v1.0.3-EntryNav2-1280x480.tar`**（内置 `install.sh` / `uninstall.sh` 与动态库校验，不含任何原厂闭源库）：
+
+> **⚠️ 版本兼容性提示**：Release 内的免编译直刷包基于 **2021 MINI F56 JCW（EntryNav2 1280×480 / 固件 `202005181837` / `eglibc 2.15`）** 编译并实车验证。**如果你的车机版本、固件或屏幕分辨率不同，建议优先采用下方「方式 B：从源码自行编译」的方式**（使用本车 `runtime.tar` 链接并做强符号校验）。`install.sh` 在写入根分区前也会自动调用车机动态链接器预检，若检测到缺少符号会自动中止且不改动系统。
+
+**前置条件**：电脑通过 ENET 线连接车机 OBD 口，且车机已开启 SSH（默认 IP `169.254.1.0`）。
+
+```sh
+# 1. 在电脑终端将下载好的直刷包传到车机 /tmp
+scp GaugeApp-JCW-v1.0.3-EntryNav2-1280x480.tar root@169.254.1.0:/tmp/
+
+# 2. SSH 登录车机并解压安装（install.sh 会自动校验包完整度、预检动态库并写入 /opt/hmi/data/ro/Plugins/GaugeApp）
+ssh root@169.254.1.0
+cd /tmp && tar -xf GaugeApp-JCW-v1.0.3-EntryNav2-1280x480.tar
+cd /tmp/GaugeApp && sh install.sh
+
+# 3. 务必确认根分区已恢复只读（ro）后再重启车机生效
+grep ' / ' /proc/mounts
+reboot
+```
+
+重启后进入车机 **MINI 互联应用 → JCW Gauge** 即可使用（按旋钮 `OPTION` 键切换 4 个页面）。
+
+- **免卸载临时停用**：`touch /var/local/data/GaugeApp/app.disable && reboot`（完全不触碰只读根分区）。
+- **一键卸载恢复原厂**：进入 `/tmp/GaugeApp` 运行 `sh uninstall.sh`，确认 `/` 回到 `ro` 后 `reboot`。
+- **实车诊断日志**：查看 `/var/local/data/GaugeApp/gauge-app.log` 可确认加载版本、22 路 CDS 首包与每一次切屏停绘记录。
+
+---
+
+### 方式 B：开发者从源码自行编译（不同车机固件版本推荐）
+
+#### 1. 主机单元测试（无需交叉工具链）
 
 ```bash
 make -C tests check
@@ -124,7 +158,7 @@ python3 tests/jcw_resource_test.py
 
 覆盖范围：CDS 报文解析与边界值、刹车融合/油耗校准/四页快照量化（`test_jcw_snapshot`）、完整 PluginApp 生命周期（开机首帧、后台防偷画、`200ms/500ms` 动态切档、无标题切屏停绘、`app-guard` 3 次熔断）以及安装包脚本测试。
 
-### 2. EntryNav2 ARMv7 离线交叉编译与强符号校验
+#### 2. EntryNav2 ARMv7 离线交叉编译与强符号校验
 
 需要本机安装 Python 3.9+、[Zig](https://ziglang.org/)（实测 `0.17.1`）、LLVM `llvm-ifs` / `llvm-readelf`，并准备从你**自己车机**备份出的 `runtime.tar`（含 `/opt/hmi/lib/lib{App,Core}Framework.A.so` 与基础运行库，**切勿提交到公开仓库**）：
 
@@ -134,28 +168,7 @@ python3 toolchain/jcw_arm.py verify --runtime /path/to/runtime.tar
 python3 tests/accept_jcw_artifact.py dist/EntryNav2/JCW-1280x480/GaugeApp.tar
 ```
 
-产物位于 `dist/EntryNav2/JCW-1280x480/GaugeApp.tar`（详细构建说明见 [docs/JCW_EntryNav2_build.md](docs/JCW_EntryNav2_build.md)）。
-
-### 3. 车机部署与安全铁律
-
-> **⚠️ 安全铁律**：安装插件需要临时将根分区 `/` 挂载为可写（`rw`），**写完并校验后必须立即执行 `sync && mount -o remount,ro /` 恢复只读，绝对不要在 `/` 处于 `rw` 状态时熄火断电！**
-
-```sh
-# 1. 将编译好的 GaugeApp.tar 上传到车机 /tmp
-scp dist/EntryNav2/JCW-1280x480/GaugeApp.tar root@169.254.1.0:/tmp/
-
-# 2. SSH 登录车机安装（install.sh 会自动备份、校验符号并安装到 /opt/hmi/data/ro/Plugins/GaugeApp）
-cd /tmp && tar -xf GaugeApp.tar
-cd /tmp/GaugeApp && sh install.sh
-
-# 3. 确认根分区已恢复只读（ro）后再重启车机生效
-grep ' / ' /proc/mounts
-reboot
-```
-
-- **免卸载临时停用**：`touch /var/local/data/GaugeApp/app.disable` 后重启即可完全停用插件（不触碰只读根分区）。
-- **卸载恢复原厂**：运行包内 `sh uninstall.sh` 并确认 `/` 回到 `ro`。
-- **实车诊断日志**：查看 `/var/local/data/GaugeApp/gauge-app.log` 可实时确认加载版本、22 路 CDS 首包与每一次切屏停绘记录。
+编译产物位于 `dist/EntryNav2/JCW-1280x480/GaugeApp.tar`，安装命令与「方式 A」完全一致（详细构建说明见 [docs/JCW_EntryNav2_build.md](docs/JCW_EntryNav2_build.md)）。
 
 ---
 

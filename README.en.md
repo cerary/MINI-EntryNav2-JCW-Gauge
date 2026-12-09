@@ -74,37 +74,54 @@ Accessible under **MINI Connected → JCW Gauge** with full iDrive rotary contro
 
 ---
 
-## 4. Build, Test & Deployment
+## 4. Installation & Building (Prebuilt Package / Build from Source)
 
-### Host Unit Tests
+> **⚠️ Safety Rule**: **Never power off the ignition while `/` is mounted `rw`.** Always confirm `ro` in `/proc/mounts` after installing before rebooting.
+
+### Option A: Prebuilt Release Package (No Compilation Required)
+
+End users on a matching head unit can download the ready-to-install **`GaugeApp-JCW-v1.0.3-EntryNav2-1280x480.tar`** directly from **[GitHub Releases](https://github.com/cerary/MINI-EntryNav2-JCW-Gauge/releases/latest)** (includes `install.sh`, `uninstall.sh`, and `FILES` integrity manifest; zero proprietary OEM libraries):
+
+> **⚠️ Firmware Compatibility Note**: The prebuilt package was compiled and car-verified on a **2021 MINI F56 JCW (EntryNav2 1280×480 / firmware `202005181837` / `eglibc 2.15`)**. **If your head unit firmware, hardware variant, or screen resolution differs, building from source (Option B below) against your own head unit's `runtime.tar` is recommended.** `install.sh` also runs an on-unit dynamic linker pre-check before touching `/` and aborts cleanly if any symbol is missing.
+
+**Prerequisites**: ENET cable connected to the vehicle OBD port with head-unit SSH enabled (`169.254.1.0`).
+
+```sh
+# 1. Copy the downloaded package to /tmp on the head unit
+scp GaugeApp-JCW-v1.0.3-EntryNav2-1280x480.tar root@169.254.1.0:/tmp/
+
+# 2. SSH into the head unit and install
+ssh root@169.254.1.0
+cd /tmp && tar -xf GaugeApp-JCW-v1.0.3-EntryNav2-1280x480.tar
+cd /tmp/GaugeApp && sh install.sh
+
+# 3. Verify '/' is back to 'ro' before rebooting
+grep ' / ' /proc/mounts
+reboot
+```
+
+- **Disable without uninstalling**: `touch /var/local/data/GaugeApp/app.disable && reboot`.
+- **Uninstall**: run `sh /tmp/GaugeApp/uninstall.sh`, verify `/` is `ro`, then `reboot`.
+- **Diagnostics**: `/var/local/data/GaugeApp/gauge-app.log`.
+
+---
+
+### Option B: Build from Source (Recommended for Different Firmware Versions)
+
+#### Host Unit Tests
 ```bash
 make -C tests check
 python3 tests/jcw_resource_test.py
 ```
 
-### Offline EntryNav2 Cross-Build & ELF Verification
+#### Offline EntryNav2 Cross-Build & ELF Verification
 Requires Python 3.9+, [Zig](https://ziglang.org/) (tested `0.17.1`), `llvm-ifs`, `llvm-readelf`, and your own head unit's `runtime.tar`:
 ```bash
 python3 toolchain/jcw_arm.py build  --runtime /path/to/runtime.tar
 python3 toolchain/jcw_arm.py verify --runtime /path/to/runtime.tar
 python3 tests/accept_jcw_artifact.py dist/EntryNav2/JCW-1280x480/GaugeApp.tar
 ```
-See [docs/JCW_EntryNav2_build.md](docs/JCW_EntryNav2_build.md) for full details.
-
-### Head-Unit Installation Safety Rule
-> **⚠️ Safety Rule**: **Never power off the ignition while `/` is mounted `rw`.** Always confirm `ro` in `/proc/mounts` after installing before rebooting.
-
-```sh
-scp dist/EntryNav2/JCW-1280x480/GaugeApp.tar root@169.254.1.0:/tmp/
-# On the head unit via SSH:
-cd /tmp && tar -xf GaugeApp.tar
-cd /tmp/GaugeApp && sh install.sh
-grep ' / ' /proc/mounts   # verify ro
-reboot
-```
-
-- **Disable without uninstalling**: `touch /var/local/data/GaugeApp/app.disable` and reboot.
-- **Diagnostics**: `/var/local/data/GaugeApp/gauge-app.log`.
+The output package is `dist/EntryNav2/JCW-1280x480/GaugeApp.tar` (install with the same commands as Option A; see [docs/JCW_EntryNav2_build.md](docs/JCW_EntryNav2_build.md) for full details).
 
 ---
 
