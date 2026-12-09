@@ -1,0 +1,181 @@
+# MINI EntryNav2 JCW 全景运动仪表原生插件（`MINI-EntryNav2-JCW-Gauge`）
+
+**语言 / Language：** [简体中文](README.md) | [English](README.en.md)
+
+> **如果这个项目对你有帮助或启发，欢迎点击右上角点个 Star ⭐ 支持一下！**
+>
+> **姊妹项目**：如果你同时想要把 iPhone CarPlay 导航投射到原厂光学风挡抬头显示，欢迎查看 **[MINI EntryNav2 CarPlay → 原厂光学 MOST HUD](https://github.com/cerary/mini-entrynav2-carplay-hud)** —— 两套插件均已在 2021 MINI F56 JCW 上长期联调共存稳定运行。
+>
+> **开源协议与上游致谢**：本项目基于 [MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2](https://github.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2) 的 BMW RHMI `PluginApp` 框架接口二次开发，**全面重构了同心圆原生软渲染仪表界面、四页信息架构、F56 JCW 真车总线标定、低负载后台休眠调度及 Zig 离线编译链**；延续原项目 **[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)**（仅限个人学习与非商业自用，**严禁任何商业用途**），中文字形图集遵循 SIL Open Font License 1.1（见 [res/jcw-native/OFL.txt](res/jcw-native/OFL.txt)）。
+
+专为 **MINI F56 JCW（EntryNav2 1280×480 中控圆屏）** 深度重构打造的原生车机运动仪表插件（`libGaugeApp.so`）。直接运行于车机 `HmiMain3D` 原生 RHMI 框架内，通过宝马原厂 **CDS（Car Data Service）** 总线直读 **26+ 项车辆实时数据**：**零外接硬件、免插 OBD 盒子、独立原生运行不占用 CarPlay**。
+
+> **🚗 车型适配与前置条件（请先阅读）**：
+> - 本项目的同心圆几何布局、圆心偏移（`centerX = 542`）、制动融合标定、B48 油耗系数、方向盘转角符号与四页全中文界面，**均基于 2021 款 MINI F56 JCW（EntryNav2 ARMv7 Linux 3.12.25，固件 `202005181837`，1280×480 屏幕）实车开发、校准与长期验证**。
+> - 本项目所有运行库提取、交叉链接与车机部署操作，**均以“你的 EntryNav2 主机已通过 ENET 开通 `root` SSH 登录权限”为绝对前提**；**出于主机厂版权与合规原因，本仓库不提供任何解锁/开通车机 SSH `root` 权限的方法、工具或密钥**。
+> - 本仓库仅包含纯源码、自建字形图集、离线构建脚本与主机单元测试，**不包含车机闭源运行库与 Android 调试 APK**。
+
+---
+
+## 一、实车夜拍效果与功能全景
+
+### 1. 实车夜拍（4 大页面与 MINI 中控红色同心灯环视觉融合）
+
+| 01 · 运动仪表（`JCW Gauge`） | 02 · 油耗与行程（`Fuel / Trip`） |
+| :---: | :---: |
+| ![01 运动仪表实拍](docs/images/realcar-01-sport.jpg) | ![02 油耗与行程实拍](docs/images/realcar-02-fuel-trip.jpg) |
+
+| 03 · 性能计时（`Performance`） | 04 · 车辆状态（`Vehicle Status`） |
+| :---: | :---: |
+| ![03 性能计时实拍](docs/images/realcar-03-performance.jpg) | ![04 车辆状态实拍](docs/images/realcar-04-vehicle.jpg) |
+
+### 2. 四大页面功能全景海报（26+ 项实时数据）
+
+![JCW Gauge 全景运动仪表功能总览](docs/images/jcw-gauge-poster.png)
+
+---
+
+## 二、核心特点（相比上游原版的全面重构与真车标定）
+
+### 1. 自研同心圆纯 C++ 原生软渲染引擎（彻底告别静态小图拼接）
+- **完全自研原生绘制管线**：摒弃上游预生成静态切片包（`GaugeApp_frames.bin`），从零编写 [src/jcw_draw.cpp](src/jcw_draw.cpp) 与 [src/jcw_png.hpp](src/jcw_png.hpp)，在 `1280×480` 透明 RGBA 画布上实时生成抗锯齿同心弧条、温区平滑渐变色、峰值金标、二维 G 值点阵与动态方向盘模拟盘。
+- **贴合 MINI 物理圆屏光学中心**：所有同心圆弧与中央仪表盘围绕 MINI F56 中控屏物理圆心（`centerX = 542`）对称排布，点亮后与外圈原厂 LED 氛围灯环浑然一体。
+- **全中文内置字形图集**：通过 [res/jcw-native/make_atlas.py](res/jcw-native/make_atlas.py) 离线将 Noto Sans SC Regular 预光栅化为 4-bit 覆盖率字形图集（[res/jcw-native/atlas.inc](res/jcw-native/atlas.inc)），编译进 `.so`，**不依赖车机系统字体，无中文乱码或缺字**。
+
+### 2. 按 2021 MINI F56 JCW（B48）真车总线逐项重新校准
+实车采集 22 路 CDS 原始数据后，针对原厂数据特性逐项做了工程标定：
+- **制动弧条动态融合标定**（[src/render.cpp](src/render.cpp)）：实车发现 EntryNav2 F56 的 `driving.brakeContact` 属于粗粒度开关接触值（轻点刹车即跳 `16 / 20 / 23`），直接线性显示会一碰刹车就拉满；现改为**静止态按阈值归一化 + 行驶态融合真实纵向减速度（`0.08g ~ 0.85g`）平滑映射**，轻踩微亮、重刹线性拉满并记录本次制动峰值。
+- **方向盘转角真车符号校准**（[src/jcw_draw.cpp](src/jcw_draw.cpp)）：宝马 CDS `driving.steeringWheel.angle` 采用左打为正、右打为负，画布旋转为顺时针为正；已标定 `kSteerSign = -1.0`，使三辐方向盘动画、12 点钟红标、外圈蓝色转角弧与 `← 左打 / 回正 / 右打 →` 文字与真车方向盘 100% 同步。
+- **冷启动机油温度占位过滤**（[src/cds_values.hpp](src/cds_values.hpp)）：EntryNav2 熄火或刚启动传感器未读数时会下发 `{"engine":68,"oil":0}` 占位值，自动结合冷却液温差识别并过滤为未就绪（`—`），彻底避免误报 `0°C`。
+- **喷油脉冲油耗即开即显 + 油箱液位精校**（[src/drive_stats.hpp](src/drive_stats.hpp)）：针对 B48 发动机配置默认喷油计数系数 `1.0 μL/step`，首次安装上车即实时显示瞬时油耗、本次均耗与已耗燃油；后台持续累计油箱液位变化（≥ 8 L 后自动完成自校准并持久化至 `fuel-cal.txt`）。
+- **纵向 G 值缺失自动微分补算**：当 `driving.acceleration.longitudinal` 返回原厂无效哨兵值 `65535.00` 时，自动由 `driving.speedActual` 微分平滑推算纵向加速度，保证 G 值圆盘四向完整且刹车融合始终可用。
+
+### 3. 面向车机长期稳定的低负载架构（`JCW-1.0.3` 实车 50+ 分钟零重启验证）
+由于 `libGaugeApp.so` 直接运行在 `HmiMain3D` 进程内部（双核 Cortex-A15 平台），`JCW-1.0.3` 做了系统级性能瘦身：
+- **彻底杜绝后台偷画**：独立解析 `hmi.graphicalContext` 的 `menuTitle` 与 `appType`（兼容字符串与数字），开机静默不轮询；一旦切到 CarPlay、倒车影像、原厂菜单、`驾驶体验开关`、`选项` 或 `MINI 互联应用`，立刻切入 `kVisOther` **零绘图、零压缩、零 Etch 图片推送**，定时器自动退避至 `500 ms`（2 Hz 轻量空巡）。
+- **前台 `5 FPS`（`200 ms`）+ 显示精度量化去重 + G 值拖尾节流**：前台帧率对齐原车 CDS 刷新节拍；比较帧差异前按界面实际显示精度量化（过滤小数位抖动），无实质变化不重绘；G 值拖尾收敛至 `4 s` 且无新数据时按 `400 ms` 节流。
+- **持久化复用 `zlib` 压缩流**：[src/jcw_png.hpp](src/jcw_png.hpp) 通过 `jcw::Encoder` 复用单个 `z_stream`（每帧仅调用 `deflateReset`），彻底消除每帧 `~256 KB` 的 `malloc/free` 堆抖动，避免 `HmiMain3D` 内存碎片与 RSS 膨胀。
+- **开机错峰渲染 + 去周期 `fsync()` 阻塞**：`onInit()` 仅首帧绘制主页（供入口预览），次页 `1..3` 错峰/按需渲染；周期统计落盘间隔放宽至 `300 s` 且去掉周期 `fsync()`（仅 `settings.txt`、`app-guard` 与退出 `onFinalize` 保留 `fsync()`）。
+- **双重防变砖安全机制**：内置 `app-guard`（120 秒内连续异常重启 3 次自动熔断停用）与免卸载熔断开关（存在 `/var/local/data/GaugeApp/app.disable` 即开机静默退出）。
+
+### 4. 现代化离线可复现交叉构建链（Zig + `llvm-ifs`）
+- 无需配置老旧 Ubuntu 12.04 Docker 环境，直接通过 [toolchain/jcw_arm.py](toolchain/jcw_arm.py) 配合 Zig (`arm-linux-gnueabihf.2.15`, `cortex_a15+neon`) 与 `llvm-ifs` 对照原车 `runtime.tar` 编译打包，并对最终 `.so` 逐一验证全部 **67 项强符号导入**（含 12 个 BMW Framework 符号与 `Runnable` vtable）。
+
+---
+
+## 三、四大页面功能详解
+
+安装后入口位于中控 **「MINI 互联应用 → JCW Gauge」**，支持 iDrive 旋钮与触控操作；在任意页面按实体 **`OPTION`** 键（或进入「设置」页）即可在 4 个页面间无缝切换：
+
+### 01 · 运动仪表（`JCW Gauge` / 主页）
+| 区域 | 显示项 | 标定与交互细节 |
+|---|---|---|
+| 左侧弧环 | **冷却液温度**（°C）、**机油温度**（°C） | 按冷车蓝 / 正常绿 / 高温橙红平滑变色；自动过滤冷车 `oil=0` 占位；带本行程最高温金色峰值刻度 |
+| 中央圆盘 | **实时 G-FORCE 二维表** | 实时横向/纵向 G 点、运动轨迹残影拖尾、上/下/左/右四向最大 G 值记录（刹车/加速/左弯/右弯） |
+| 右侧弧环 | **挡位与换挡提示** | 实时显示 `P / R / N / D1–D8` 及原车升/降挡建议箭头 |
+| 右侧弧环 | **油门开度（%）/ 制动强度** | 实时开度弧条 + 峰值金标；制动经开关量与纵向减速度融合标定，脚感线性真实 |
+| 右侧弧环 | **发动机扭矩（N·m）**、**发动机功率（kW）** | `0–360 N·m` 实时扭矩、`0–170 kW` 实时功率（由 `torque × rpm` 计算），均带本行程金色峰值刻度 |
+
+### 02 · 油耗与行程（`油耗与行程`）
+| 区域 | 显示项 | 标定与交互细节 |
+|---|---|---|
+| 左侧弧环 | **剩余油量（L）**、**预计续航（km）** | 实时油箱液位与续航里程，低油量平滑渐变提醒 |
+| 中央圆盘 | **瞬时油耗** + **近 5 分钟趋势柱图** | 行驶（≥ 3 km/h）自动显示 `L/100km`，怠速自动切换 `L/h`；下方 30 段动态柱图展示近 5 分钟油耗走势 |
+| 右侧弧环 | **本次平均油耗**、**本次已耗燃油（L）** | 本次启动以来的行程均耗与累计耗油量；默认即显并随加油/消耗满 8 L 自动校准喷油系数 |
+| 底部页脚 | **本次里程（km）· 行驶时长（HH:MM）** | 实时累计本次行程里程与用时 |
+
+### 03 · 性能计时（`性能计时`）
+| 区域 | 显示项 | 标定与交互细节 |
+|---|---|---|
+| 中央圆盘 | **`0–100 km/h` 加速计时** | 静止起步自动触发实时读秒与进度光环；完赛自动锁存本次成绩与历史最佳（附 F56 JCW 原厂 6.1s 参考） |
+| 左侧弧环 | **`60–100 km/h`**、**`80–120 km/h`** | 行驶中全油门中段再加速与高速超车加速自动触发计时（s） |
+| 右侧弧环 | **`100–0 km/h` 制动距离**、**`1/4 英里` 加速** | 自动捕捉百公里全力制动距离（m）与 400 米直线加速用时（s） |
+
+### 04 · 车辆状态（`车辆状态`）
+| 区域 | 显示项 | 标定与交互细节 |
+|---|---|---|
+| 中央圆盘 | **方向盘转角实时模拟盘** + **发动机状态** | 三辐方向盘与 12 点钟红标随真车同步旋转 + 外圈蓝色进度弧 + 精确度数 + `← 左打 / 回正 / 右打 →`；下方显示发动机「运行中 / 启动中 / 已熄火」 |
+| 左侧弧环 | **车外温度（°C）**、**车内温度（°C）** | `0.1°C` 精度显示，随温度自动呈现冷暖色弧环 |
+| 右侧弧环 | **空调蒸发箱温度（°C）**、**12V 电瓶电量（%）** | 实时监控空调制冷蒸发箱温度与蓄电池健康电量（低电量自动变色预警） |
+| 底部页脚 | **原车行车电脑均耗 · 均速** | 直接读取原车 BC 长期平均油耗（`L/100km`）与平均车速（`km/h`） |
+
+---
+
+## 四、已验证平台规格
+
+| 项目 | 实车验证规格 |
+|---|---|
+| **车辆** | 2021 MINI F56 JCW（B48 发动机，EntryNav2 1280×480 中控屏） |
+| **主机平台** | **EntryNav2**（`xse-j6-apn-entryevo`，TI Jacinto 6 ARMv7 Cortex-A15 + NEON，hard-float） |
+| **系统与固件** | `Linux 3.12.25-FR21.0` / 固件 `202005181837` / `eglibc 2.15` |
+| **运行机制** | `HmiMain3D` 原生 RHMI `PluginApp`（`/opt/hmi/data/ro/Plugins/GaugeApp`，Etch Connector `id=211`） |
+| **数据与日志目录** | `/var/local/data/GaugeApp/`（`gauge-app.log`、`max.txt`、`settings.txt`、`fuel-cal.txt`、`torque-env.txt`、`app-guard`） |
+
+---
+
+## 五、离线构建、测试与车机部署
+
+### 1. 主机单元测试（无需交叉工具链）
+
+```bash
+make -C tests check
+python3 tests/jcw_resource_test.py
+```
+
+覆盖范围：CDS 报文解析与边界值、刹车融合/油耗校准/四页快照量化（`test_jcw_snapshot`）、完整 PluginApp 生命周期（开机首帧、后台防偷画、`200ms/500ms` 动态切档、无标题切屏停绘、`app-guard` 3 次熔断）以及安装包脚本测试。
+
+### 2. EntryNav2 ARMv7 离线交叉编译与强符号校验
+
+需要本机安装 Python 3.9+、[Zig](https://ziglang.org/)（实测 `0.17.1`）、LLVM `llvm-ifs` / `llvm-readelf`，并准备从你**自己车机**备份出的 `runtime.tar`（含 `/opt/hmi/lib/lib{App,Core}Framework.A.so` 与基础运行库，**切勿提交到公开仓库**）：
+
+```bash
+python3 toolchain/jcw_arm.py build  --runtime /path/to/runtime.tar
+python3 toolchain/jcw_arm.py verify --runtime /path/to/runtime.tar
+python3 tests/accept_jcw_artifact.py dist/EntryNav2/JCW-1280x480/GaugeApp.tar
+```
+
+产物位于 `dist/EntryNav2/JCW-1280x480/GaugeApp.tar`（详细构建说明见 [docs/JCW_EntryNav2_build.md](docs/JCW_EntryNav2_build.md)）。
+
+### 3. 车机部署与安全铁律
+
+> **⚠️ 安全铁律**：安装插件需要临时将根分区 `/` 挂载为可写（`rw`），**写完并校验后必须立即执行 `sync && mount -o remount,ro /` 恢复只读，绝对不要在 `/` 处于 `rw` 状态时熄火断电！**
+
+```sh
+# 1. 将编译好的 GaugeApp.tar 上传到车机 /tmp
+scp dist/EntryNav2/JCW-1280x480/GaugeApp.tar root@169.254.1.0:/tmp/
+
+# 2. SSH 登录车机安装（install.sh 会自动备份、校验符号并安装到 /opt/hmi/data/ro/Plugins/GaugeApp）
+cd /tmp && tar -xf GaugeApp.tar
+cd /tmp/GaugeApp && sh install.sh
+
+# 3. 确认根分区已恢复只读（ro）后再重启车机生效
+grep ' / ' /proc/mounts
+reboot
+```
+
+- **免卸载临时停用**：`touch /var/local/data/GaugeApp/app.disable` 后重启即可完全停用插件（不触碰只读根分区）。
+- **卸载恢复原厂**：运行包内 `sh uninstall.sh` 并确认 `/` 回到 `ro`。
+- **实车诊断日志**：查看 `/var/local/data/GaugeApp/gauge-app.log` 可实时确认加载版本、22 路 CDS 首包与每一次切屏停绘记录。
+
+---
+
+## 六、版本记录
+
+| 版本 | 核心更新内容 |
+|---|---|
+| **`JCW-1.0.3`**（当前稳定版） | • **彻底杜绝后台偷画**：精准解析 `hmi.graphicalContext` 的 `menuTitle` 与 `appType`（兼容字符串/数字），切到 CarPlay、倒车影像、原厂菜单、`选项`、`MINI 互联应用` 时立刻停绘，并降为 `500 ms` 轻量空巡。<br>• **系统级性能瘦身**：前台帧率优化为 `200 ms (5 FPS)`，加入按显示精度量化去重、G 值拖尾 `4 s / 400 ms` 节流、持久化 `zlib` 流复用（消除每帧 256 KB 堆分配）、开机仅画主页错峰初始化，以及周期统计 `300 s` 原子落盘（取消周期 `fsync()` 阻塞）。<br>• **方向盘转角符号校准**：将 `kSteerSign` 标定为 `-1.0`，第 4 页方向盘旋转、12 点红标、蓝弧与左右文字与实车完全对齐。<br>• **实车稳定性验证**：2021 MINI F56 JCW 配合 `mini-entrynav2-carplay-hud` 连续不插线行驶 50+ 分钟零重启、零异常通过。 |
+| **`JCW-1.0.2`** | • 完成 MINI F56 JCW 专属 4 页全中文原生 `1280×480` 同心圆软渲染引擎重构、内置 Noto Sans SC 字形图集、F56 刹车融合标定、B48 默认油耗系数直显及 Zig + `llvm-ifs` 离线构建链。 |
+| **`v1.0.0 ~ v1.0.2`（上游）** | • 上游 [MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2](https://github.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2) 原版多页切片框架与 NBT Evo / EntryNav2 插件加载基础设施。 |
+
+---
+
+## 七、致谢与非商业开源许可
+
+- **上游与社区致谢**：
+  - [MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2](https://github.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2)（原版 RHMI PluginApp 框架、CDS 解析基础与安装脚本）
+  - [Noto Sans SC](https://github.com/notofonts/noto-cjk)（SIL Open Font License 1.1，用于编译期生成 `atlas.inc` 字形图集）
+- **开源许可协议**：本项目代码遵循 **[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)**（见源码头部 SPDX 声明）：
+  - ✅ **允许**：个人学习、技术研究、自车非商业使用与非商业二次开发（须保留版权与许可声明）。
+  - ❌ **严禁商用**：禁止用于任何收费刷机/安装、商业打包或商业集成用途。
+
+> **喜欢这个项目的话，欢迎点个 Star ⭐ 支持！**
