@@ -707,6 +707,19 @@ void drawHomeDynamic(Canvas &p, const View &v) {
   p.text(p.cx + 552, p.cy + 2, Number(v, 6, 0).s, 35, white);
   p.text(p.cx + 664, p.cy + 2, Number(v, 7, 0).s, 35, white);
 
+  if (v.ok[View::BoostEnabled]) {
+    int x = p.cx + 664;
+    p.text(x, 323, "BOOST", 15, 0x63ddff);
+    p.text(x, 349, Number(v, View::Boost, 2, " bar").s, 20, white);
+    p.rect(x - 43, 368, 86, 5, 0x344150);
+    if (valid(v, View::Boost))
+      p.rect(x - 43, 368, 86 * sat(v.v[View::Boost] / 2.5), 5, 0x63ddff);
+    p.text(x - 25, 396, "Target", 13, labelCol);
+    p.text(x + 25, 396, Number(v, View::Target, 2).s, 15, white);
+    p.text(x - 25, 420, "Peak", 13, gold);
+    p.text(x + 25, 420, Number(v, View::Peak, 2).s, 15, white);
+  }
+
   // G-force live trail overlay (only heated dots draw per frame; static pure-white dots are already cached!)
   const double radius = 168.0, grid = 15.6;
   bool live = valid(v, 8) && valid(v, 9), clock = valid(v, 37);

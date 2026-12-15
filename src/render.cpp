@@ -39,6 +39,7 @@ double fieldStep(int i) {
     case 29: return 0.05;                               // live timer
     case 30: case 31: case 32: case 33: case 34: case 35: return 0.01; // recorded perf times/dist
     case 38: return 0.5;                                // steering angle
+    case jcw::View::Boost: case jcw::View::Target: case jcw::View::Peak: return 0.01;
     case 46: case 47: return 10.0;                      // engine RPM (suppress idle ±4 rpm jitter)
     default: return 0.1;                                // fuel, trip, averages, ambient temps
     }
@@ -46,7 +47,7 @@ double fieldStep(int i) {
 
 void quantizeView(jcw::View& q, const jcw::View& v) {
     memset(&q, 0, sizeof(q));
-    for (int i = 0; i < 48; ++i) {
+    for (int i = 0; i < jcw::View::Count; ++i) {
         if (v.ok[i]) {
             q.ok[i] = true;
             q.v[i] = snap(v.v[i], fieldStep(i));
@@ -103,6 +104,13 @@ void snapshot(jcw::View& v, int page, long now) {
         field(v,19,mx.has[eng::kGPower],mx.v[eng::kGPower]*kw);
         field(v,46,m.hasRpm,m.rpm);
         field(v,47,g.rpmPeak>0,g.rpmPeak);
+        if (g.boostEnabled) {
+            bool fresh = g.hasBoost && (unsigned long)now - (unsigned long)g.boostAt <= 800;
+            field(v, jcw::View::BoostEnabled, true, 1);
+            field(v, jcw::View::Boost, fresh, g.boostBar);
+            field(v, jcw::View::Target, fresh && g.hasTarget, g.targetBar);
+            field(v, jcw::View::Peak, g.hasBoost, g.peakBar);
+        }
     } else if(page==1) {
         const eng::Trip& t=g.trip;
         bool fuel=g.cal.factor>0 && t.hasCounter && m.hasConsumption;

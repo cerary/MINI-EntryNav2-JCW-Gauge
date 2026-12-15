@@ -131,3 +131,11 @@ The output package is `dist/EntryNav2/JCW-1280x480/GaugeApp.tar` (install with t
 - **License**: **[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)** — personal, educational, and noncommercial use only. **Commercial use is strictly prohibited.**
 
 > **If you like this project, please drop a Star ⭐!**
+
+### Optional boost display on EntryNav2
+
+To opt in, put the verified diagnostic gateway IPv4 address (169.254.x.x) alone in /var/local/data/GaugeApp/boost-gateway.txt and restart the plugin. Remove the file and restart to disable. The gateway address is separate from the head unit's SSH address. Leave this feature off during other diagnostic sessions.
+
+While Home is visible, a background worker reads DME pressure via HSFZ on TCP 6801 using UDS ReadDataByIdentifier. It subtracts ambient pressure (4201, raw / 256 kPa) from actual (4205, raw / 128 kPa) and target (4AB0, raw / 256 kPa). Values are in relative bar. The bar fills at 2.5 bar. Peak tracks positive samples observed on Home since plugin startup. Live values expire after 800 ms. An unsupported target is skipped until restart.
+
+Experimental. Validate identifiers and scaling against a trusted logger for your DME. The socket tests use synthetic data. References include [BoostDeck signals](https://github.com/CallMeLewis/EntryNav-Apps/blob/main/docs/SIGNALS.md) and [Countryman measurements](https://pelican.clutch.engineering/cars/mini/countryman/parameters).

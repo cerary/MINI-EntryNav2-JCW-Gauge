@@ -109,6 +109,9 @@ struct AppState {
     eng::WarmUp    warm;
     double         pedalPeak;
     double         rpmPeak;
+    bool boostEnabled, hasBoost, hasTarget;
+    double boostBar, targetBar, peakBar;
+    long boostAt;
     bool           hasBrakePeak;
     double         brakeFull;                // the largest brakeContact seen
     int            visible;                  // screen on display, or kVisUnknown / kVisOther / kVisSomeApp
