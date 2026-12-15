@@ -42,6 +42,7 @@ void handleCds(int prop, const bmw::BasicString<unsigned short>& value) {
             break;
         case eng::kRpm:
             if (m.hasTorque && m.hasRpm) g.env.sample(m.rpm, m.torque);
+            if (m.hasRpm && m.rpm > g.rpmPeak) g.rpmPeak = m.rpm;
             g.warm.update(m, now);
             break;
         case eng::kEngineTemp:

@@ -6,7 +6,7 @@
 #include <string.h>
 namespace ga {
 pthread_mutex_t g_dataMutex=PTHREAD_MUTEX_INITIALIZER;
-AppState::AppState():pedalPeak(-1),hasBrakePeak(false),brakeFull(0),visible(kVisUnknown),totalSeen(0),subscribedAt(-1),subscribedAtMs(-1),noDataLogged(false) {
+AppState::AppState():pedalPeak(-1),rpmPeak(-1),hasBrakePeak(false),brakeFull(0),visible(kVisUnknown),totalSeen(0),subscribedAt(-1),subscribedAtMs(-1),noDataLogged(false) {
     for (int p = 0; p < eng::kPropCount; ++p) { seen[p] = 0; lastOk[p] = false; }
 }
 AppState g_state;
@@ -18,6 +18,7 @@ static unsigned model;
 static bool accept;
 static jcw::View captured;
 void jcw::draw(int s,const View& v,unsigned char* rgb) { state=s;captured=v;++draws;memset(rgb,0,1280*480*4); }
+void jcw::releaseCache() {}
 static bool sink(void*,unsigned m,const unsigned char* png,unsigned n) {
     assert(n>57 && png[0]==137);model=m;return accept;
 }
@@ -28,8 +29,17 @@ int main(){
     assert(renderScreen(out,0,kOnlyChanged)); assert(draws==2 && state==10 && model==99);
     for(int i=0;i<20;++i) assert(!captured.ok[i]);
     assert(!renderScreen(out,0,kOnlyChanged));
-    eng::Metrics& m=g_state.metrics;m.hasRpm=m.hasTorque=true;m.rpm=3000;m.torque=200;
+    eng::Metrics& m=g_state.metrics;m.hasRpm=m.hasTorque=true;m.rpm=3000;m.torque=200;g_state.rpmPeak=4500;
     renderScreen(out,0,kOnlyChanged);assert(captured.ok[7] && fabs(captured.v[7]-62.83)<0.1);
+    assert(captured.ok[46] && fabs(captured.v[46]-3000.0)<1e-6 && captured.ok[47] && fabs(captured.v[47]-4500.0)<1e-6);
+    // Idle RPM jitter within 10 rpm step does not trigger redundant redraws
+    int dRpm = draws;
+    m.rpm = 3003;
+    assert(!renderScreen(out,0,kOnlyChanged) && draws == dRpm);
+    m.rpm = 3015;
+    assert(renderScreen(out,0,kOnlyChanged) && draws == dRpm + 1);
+    m.rpm = 3000;
+    renderScreen(out,0,kOnlyChanged);
     // Brake scaling: stationary 23/100=0.23; moving with deceleration modulates smoothly by lonG
     m.hasBrake=true;m.brake=23;g_state.hasBrakePeak=true;g_state.brakeFull=23;
     renderScreen(out,0,kOnlyChanged);assert(captured.ok[3] && fabs(captured.v[3]-0.23)<1e-6);

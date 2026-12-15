@@ -20,7 +20,6 @@ def node(parent, tag, **attrs):
 def strings(lang):
     return {
         1: 'JCW Gauge',
-        250: '设置',
         251: '开源 Built By TAO',
         260: '运动仪表',
         262: '油耗与行程',
@@ -36,8 +35,7 @@ def xml():
     actions = node(app,'actions'); models = node(app,'models'); events = node(app,'events'); states = node(app,'hmiStates')
     # Preserve framework callbacks of the v1.0.2 runtime, but never route entry via raAction 6.
     node(actions,'raAction',id=6)
-    node(actions,'hmiAction',id=7,target=12)
-    for mid,tid in [(3,1),(46,250),(47,251)]:
+    for mid,tid in [(3,1),(47,251)]:
         node(node(models,'textIdModel',id=mid,textId=tid),'synonyms')
     node(models,'imageIdModel',id=4,imageId=56001)
     node(models,'raPreviewModel',id=22,modelType='StatePreview',previewState=10)
@@ -51,14 +49,11 @@ def xml():
             opt=node(state,'optionComponents')
             for i,(_,_,native,label,key,_) in enumerate(PAGES):
                 node(opt,'button',action=native,id=610+i,model=label,text=txt[key])
-            node(opt,'button',action=7,id=606,model=46,text=txt[250])
+            node(opt,'separator',id=605)
+            node(opt,'label',id=607,model=47)
         image = node(node(state,'components'),'image',id=mid+200,model=mid)
         p = node(image,'properties')
         for key,value in [(2,'false'),(3,'true'),(9,1280),(10,480),(20,0),(21,0)]: node(p,'property',id=key,value=value)
-    menu = node(node(states,'hmiState',id=12,parentId=10,text=txt[250],textModel=46),'components')
-    for i,(_,_,aid,title,tid,_) in enumerate(PAGES): node(menu,'button',action=aid,id=600+i,model=title,text=txt[tid])
-    node(menu,'separator',id=605)
-    node(menu,'label',id=607,model=47)
     ET.indent(root, space='  ')
     return ET.tostring(root,encoding='utf-8',xml_declaration=True) + b'\n'
 

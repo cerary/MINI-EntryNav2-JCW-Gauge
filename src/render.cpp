@@ -39,13 +39,14 @@ double fieldStep(int i) {
     case 29: return 0.05;                               // live timer
     case 30: case 31: case 32: case 33: case 34: case 35: return 0.01; // recorded perf times/dist
     case 38: return 0.5;                                // steering angle
+    case 46: case 47: return 10.0;                      // engine RPM (suppress idle ±4 rpm jitter)
     default: return 0.1;                                // fuel, trip, averages, ambient temps
     }
 }
 
 void quantizeView(jcw::View& q, const jcw::View& v) {
     memset(&q, 0, sizeof(q));
-    for (int i = 0; i < 46; ++i) {
+    for (int i = 0; i < 48; ++i) {
         if (v.ok[i]) {
             q.ok[i] = true;
             q.v[i] = snap(v.v[i], fieldStep(i));
@@ -100,6 +101,8 @@ void snapshot(jcw::View& v, int page, long now) {
         field(v,16,g.pedalPeak>=0,g.pedalPeak); field(v,17,g.hasBrakePeak && brakePeakFrac>0,brakePeakFrac);
         field(v,18,mx.has[eng::kGTorque],mx.v[eng::kGTorque]);
         field(v,19,mx.has[eng::kGPower],mx.v[eng::kGPower]*kw);
+        field(v,46,m.hasRpm,m.rpm);
+        field(v,47,g.rpmPeak>0,g.rpmPeak);
     } else if(page==1) {
         const eng::Trip& t=g.trip;
         bool fuel=g.cal.factor>0 && t.hasCounter && m.hasConsumption;
@@ -191,8 +194,15 @@ void renderVisible(const FrameSink& sink) {
         if (nextInit > 0) {
             lastWarmupMs = now;
             renderScreen(sink, nextInit, kEverything);
+            // Release static 3D backdrop immediately after hidden warmup so exiting keeps 0 extra RAM.
+            { MutexLock serial(drawMutex); jcw::releaseCache(); }
             return;
         }
+    }
+    // Hidden behind another screen (CarPlay, home menu, RVC, etc.): drop the 2.4 MB static backdrop cache.
+    if (page == kVisOther || page == kVisSomeApp) {
+        MutexLock serial(drawMutex);
+        jcw::releaseCache();
     }
     // Never render in background (kVisOther / kVisSomeApp). For kVisUnknown, only fall back to
     // 1 Hz page-0 updates if the car truly never emits hmi.graphicalContext after kGraphicFallbackMs.
@@ -205,6 +215,7 @@ void renderVisible(const FrameSink& sink) {
 }
 void invalidateScreens() {
     MutexLock lock(drawMutex);
+    jcw::releaseCache();
     memset(valid,0,sizeof(valid));
     memset(shown,0,sizeof(shown));
     memset(lastDrawMs,0,sizeof(lastDrawMs));
@@ -215,6 +226,7 @@ void invalidateScreens() {
 }
 void releaseRenderer() {
     MutexLock lock(drawMutex);
+    jcw::releaseCache();
     g_encoder.release();
 }
 int screenForTitle(const char* t) {

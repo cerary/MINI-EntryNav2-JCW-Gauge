@@ -37,9 +37,11 @@ def audit(path):
         actions = {a.get('id'): a.get('target') for a in xml.iter('hmiAction')}
         require(actions.get('8') == '10', 'home must target state 10')
         states = {s.get('id'): s for s in xml.iter('hmiState')}
-        require(set(states) == {'10','12','15','16','17'}, f'unexpected native states: {list(states)}')
-        targets = {actions.get(b.get('action')) for b in states['12'].findall('./components/button')}
-        require({'10','15','16','17'} <= targets, 'settings does not expose all four pages by native actions')
+        require(set(states) == {'10','15','16','17'}, f'unexpected native states: {list(states)}')
+        targets = {actions.get(b.get('action')) for b in states['10'].findall('./optionComponents/button')}
+        require({'10','15','16','17'} <= targets, 'OPTION menu does not expose all four pages by native actions')
+        opt_tail = [(c.tag, c.get('id'), c.get('model')) for c in states['10'].findall('./optionComponents/*')[4:]]
+        require(opt_tail == [('separator','605',None), ('label','607','47')], f'unexpected OPTION footer: {opt_tail}')
         for state, model in [('10','99'),('15','1099'),('16','2099'),('17','3099')]:
             require(any(i.get('model') == model for i in states[state].findall('./components/image')), f'missing image sink: {state}/{model}')
         so = payload['libGaugeApp.so']
@@ -48,7 +50,7 @@ def audit(path):
         flags = struct.unpack_from('<I', so, 36)[0]
         require(flags & 0x400 and not flags & 0x200, 'not ARM hard-float ABI')
         require(b'pluginAppInfo\0' in so, 'pluginAppInfo missing')
-    print('PASS: archive paths; 4 native pages + settings; entry 8 -> 10; four XML render sinks; ELF32 ARM hard-float.')
+    print('PASS: archive paths; 4 native pages + OPTION menu credit; entry 8 -> 10; four XML render sinks; ELF32 ARM hard-float.')
     print('sha256', hashlib.sha256(path.read_bytes()).hexdigest(), path)
 
 

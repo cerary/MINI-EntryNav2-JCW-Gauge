@@ -108,6 +108,7 @@ struct AppState {
     eng::Perf      perf;
     eng::WarmUp    warm;
     double         pedalPeak;
+    double         rpmPeak;
     bool           hasBrakePeak;
     double         brakeFull;                // the largest brakeContact seen
     int            visible;                  // screen on display, or kVisUnknown / kVisOther / kVisSomeApp

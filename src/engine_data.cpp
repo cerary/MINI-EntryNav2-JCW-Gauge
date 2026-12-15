@@ -30,14 +30,14 @@ pthread_mutex_t g_dataMutex = PTHREAD_MUTEX_INITIALIZER;
 AppState g_state;
 
 AppState::AppState()
-    : dirty(true), maxDirty(false), settingsDirty(false), pedalPeak(-1), hasBrakePeak(false), brakeFull(0), visible(kVisUnknown), totalSeen(0),
+    : dirty(true), maxDirty(false), settingsDirty(false), pedalPeak(-1), rpmPeak(-1), hasBrakePeak(false), brakeFull(0), visible(kVisUnknown), totalSeen(0),
       subscribedAt(-1), subscribedAtMs(-1), noDataLogged(false) {
     for (int p = 0; p < eng::kPropCount; ++p) { seen[p] = 0; lastOk[p] = false; }
 }
 
 void AppState::startRun(long nowMs) {
     metrics = eng::Metrics();
-    pedalPeak = -1; hasBrakePeak = false;
+    pedalPeak = -1; rpmPeak = -1; hasBrakePeak = false;
     gmax = eng::GMax();
     trip.reset(nowMs);
     perf = eng::Perf();

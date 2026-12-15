@@ -6,7 +6,8 @@
 #include <zlib.h>
 namespace jcw {
 // One reusable RGBA canvas plus bounded PNG destination; no per-row allocations.
-// Level 1 RLE DEFLATE, filter None (flat procedural graphics + transparent runs); preserve all RGBA values.
+// Level 1 Z_DEFAULT_STRATEGY DEFLATE (keeps smooth 3D translucent gradients well under EntryNav2's
+// 1 MiB raImageModel ceiling) with gentle 6-bit channel quantization preserving 0x00 and 0xFF.
 enum { width=1280, height=480, row=width*4, rawBytes=(row+1)*height,
        maxPng=rawBytes + rawBytes/100 + 1024 };
 inline void be32(unsigned char* p, uint32_t n) { p[0]=n>>24; p[1]=n>>16; p[2]=n>>8; p[3]=n; }
@@ -28,19 +29,24 @@ public:
         chunk(dst+8,"IHDR",13);
         if (!ready_) {
             memset(&z_,0,sizeof(z_));
-            if(deflateInit2(&z_,1,Z_DEFLATED,15,8,Z_RLE)!=Z_OK) return 0;
+            if(deflateInit2(&z_,1,Z_DEFLATED,15,8,Z_DEFAULT_STRATEGY)!=Z_OK) return 0;
             ready_ = true;
         } else if (deflateReset(&z_) != Z_OK) {
             release();
             memset(&z_,0,sizeof(z_));
-            if(deflateInit2(&z_,1,Z_DEFLATED,15,8,Z_RLE)!=Z_OK) return 0;
+            if(deflateInit2(&z_,1,Z_DEFLATED,15,8,Z_DEFAULT_STRATEGY)!=Z_OK) return 0;
             ready_ = true;
         }
         z_.next_out=dst+41; z_.avail_out=maxPng-57;
         unsigned char line[row+1]; line[0]=0;
         int rc=Z_OK;
         for(int y=0; y<height && rc==Z_OK; ++y) {
-            memcpy(line+1,rgba+y*row,row); z_.next_in=line; z_.avail_in=sizeof(line);
+            const unsigned char* s=rgba+y*row;
+            for(int i=0; i<row; ++i) {
+                unsigned char b=s[i];
+                line[1+i]=b>=0xfc ? 0xff : (unsigned char)(b & 0xfc);
+            }
+            z_.next_in=line; z_.avail_in=sizeof(line);
             rc=deflate(&z_,y+1==height ? Z_FINISH : Z_NO_FLUSH);
             if(z_.avail_in) { rc=Z_BUF_ERROR; break; }
         }

@@ -10,7 +10,9 @@ struct View {
   bool historyOk[30];
 };
 // v[37] = monotonic seconds; v[38..45] = Vehicle Status page (steer, tempExt, tempInt, evap, battery, engStatus, bcFuel, bcSpeed);
-// history = oldest to newest 10-second L/100 km buckets.
+// v[46..47] = Engine RPM & session peak RPM (Home page); history = oldest to newest 10-second L/100 km buckets.
 void draw(int screen, const View &, unsigned char *rgb);
+// Releases the active page's cached static 3D backdrop (~2.4 MB) when hidden or finalizing.
+void releaseCache();
 } // namespace jcw
 #endif
