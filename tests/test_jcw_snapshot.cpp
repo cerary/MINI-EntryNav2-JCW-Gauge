@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Capture precisely the contract passed by the production coordinator (not design screenshots).
 #include "app.hpp"
+#include "boost.hpp"
 #include "jcw_draw.hpp"
 #include <assert.h>
 #include <string.h>
@@ -15,17 +16,69 @@ long monoMs(){ return now; }
 }
 static int state, draws;
 static unsigned model;
-static bool accept;
+static bool acceptFrame;
 static jcw::View captured;
 void jcw::draw(int s,const View& v,unsigned char* rgb) { state=s;captured=v;++draws;memset(rgb,0,1280*480*4); }
 void jcw::releaseCache() {}
 static bool sink(void*,unsigned m,const unsigned char* png,unsigned n) {
-    assert(n>57 && png[0]==137);model=m;return accept;
+    assert(n>57 && png[0]==137);model=m;return acceptFrame;
 }
+static void testBoost(ga::FrameSink out) {
+    using namespace ga;
+    int pair[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+    g_state.visible = 0;
+    g_state.boostEnabled = true;
+    bool target = true;
+    const unsigned char replies[] = {
+        0,0,0,2,0,2,0xf4,0x12,
+        0,0,0,7,0,1,0x12,0xf4,0x62,0x42,1,0x64,0,
+        0,0,0,5,0,1,0x12,0xf4,0x7f,0x22,0x78,
+        0,0,0,7,0,1,0x12,0xf4,0x62,0x42,5,0x73,0,
+        0,0,0,7,0,1,0x12,0xf4,0x62,0x4a,0xb0,0xf0,0
+    };
+    assert(write(pair[1], replies, sizeof replies) == sizeof replies);
+    assert(boost::sample(pair[0], target));
+    unsigned char requests[33];
+    assert(read(pair[1], requests, sizeof requests) == sizeof requests);
+    assert(requests[8]==0x22 && requests[10]==1 && requests[21]==5 && requests[32]==0xb0);
+    renderScreen(out,0,kOnlyChanged);
+    assert(captured.ok[jcw::View::Boost] && captured.v[jcw::View::Boost]==1.30);
+    assert(captured.ok[jcw::View::Target] && captured.v[jcw::View::Target]==1.40);
+    now += 801;
+    renderScreen(out,0,kOnlyChanged);
+    assert(!captured.ok[jcw::View::Boost] && !captured.ok[jcw::View::Target]);
+    assert(captured.ok[jcw::View::Peak] && captured.v[jcw::View::Peak]==1.30);
+    const unsigned char fallback[] = {
+        0,0,0,7,0,1,0x12,0xf4,0x62,0x42,1,0x64,0,
+        0,0,0,7,0,1,0x12,0xf4,0x62,0x42,5,0x50,0,
+        0,0,0,5,0,1,0x12,0xf4,0x7f,0x22,0x31
+    };
+    assert(write(pair[1], fallback, sizeof fallback) == sizeof fallback);
+    assert(boost::sample(pair[0], target) && !target);
+    renderScreen(out,0,kOnlyChanged);
+    assert(!captured.ok[jcw::View::Target] && captured.v[jcw::View::Boost]==0.6);
+    assert(captured.v[jcw::View::Peak]==1.30);
+    const unsigned char oversized[] = {0,0,0x20,0,0,1};
+    assert(write(pair[1], oversized, sizeof oversized) == sizeof oversized);
+    assert(!boost::sample(pair[0], target));
+    assert(!boost::sample(pair[0], target));
+    close(pair[0]);
+    close(pair[1]);
+}
+
 int main(){
     using namespace ga;
     FrameSink out={0,&sink};invalidateScreens();
-    assert(!renderScreen(out,0,kOnlyChanged));accept=true;
+    acceptFrame = true;
+    testBoost(out);
+    g_state.boostEnabled = false;
+    g_state.visible = kVisUnknown;
+    now = 1000;
+    acceptFrame = false;
+    draws = 0;
+    invalidateScreens();
+    assert(!renderScreen(out,0,kOnlyChanged));acceptFrame=true;
     assert(renderScreen(out,0,kOnlyChanged)); assert(draws==2 && state==10 && model==99);
     for(int i=0;i<20;++i) assert(!captured.ok[i]);
     assert(!renderScreen(out,0,kOnlyChanged));

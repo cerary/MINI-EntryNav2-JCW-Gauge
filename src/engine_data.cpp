@@ -22,6 +22,9 @@
 #define RTLD_DEFAULT ((void*)-2)   // QNX value
 #endif
 #include "app.hpp"
+#ifdef GAUGE_ENTRYNAV2
+#include "boost.hpp"
+#endif
 
 namespace ga {
 
@@ -37,6 +40,9 @@ AppState::AppState()
 
 void AppState::startRun(long nowMs) {
     metrics = eng::Metrics();
+    boostEnabled = hasBoost = hasTarget = false;
+    boostBar = targetBar = peakBar = 0;
+    boostAt = 0;
     pedalPeak = -1; rpmPeak = -1; hasBrakePeak = false;
     gmax = eng::GMax();
     trip.reset(nowMs);
@@ -151,12 +157,18 @@ void addAction(bmw::PluginApp* self, unsigned action, ActionStub stub) {
 void* g_vtbl[2 + kVtblSlots];   // [offset-to-top, typeinfo, slots...] copied from bmw::PluginApp's vtable
 
 bool appOnInit(bmw::PluginApp* self) {
+#ifdef GAUGE_ENTRYNAV2
+    boost::stop();
+#endif
     g_app = self; // the framework may re-initialize this object after finalize
     // Action handlers before the base onInit, as entry-aad does.
     addAction(self, 6, &openRememberedPage);
     bool ok = self->onInit();
     storageStartRun(); resetMaxima(); loadSettings(); loadKept();
     { MutexLock lock(g_dataMutex); g_state.startRun(monoMs()); }
+#ifdef GAUGE_ENTRYNAV2
+    if (ok) boost::start();
+#endif
     invalidateScreens();
     // Render only Home (page 0, used by previewState 10) during peak boot; pages 1..3 warm up lazily later.
     int written = renderScreen(pluginSink(self), 0, kEverything);
@@ -174,6 +186,9 @@ void appOnError(bmw::PluginApp* /*self*/, unsigned code, const bmw::BasicString<
 
 void appOnFinalize(bmw::PluginApp* self) {
     elog("onFinalize");
+#ifdef GAUGE_ENTRYNAV2
+    boost::stop();
+#endif
     g_app = NULL;                                        // posted Runnables see this and stop
     bool maxDirty;
     {

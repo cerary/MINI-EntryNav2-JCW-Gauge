@@ -4,8 +4,9 @@ namespace jcw {
 // Compact RGBA8888 (transparent background), row stride 1280*4; caller owns 1280*480*4 bytes.
 // Use one serialized render thread. No vehicle, graphics or font-library dependencies.
 struct View {
-  double v[48];
-  bool ok[48];
+  enum { Boost = 48, Target, Peak, BoostEnabled, Count };
+  double v[Count];
+  bool ok[Count];
   double history[30];
   bool historyOk[30];
 };
