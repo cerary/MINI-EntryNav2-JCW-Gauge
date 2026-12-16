@@ -17,9 +17,19 @@
 
 ---
 
-## 一、实车夜拍效果与功能全景
+## 一、四套内置主题全景海报与实车效果
 
-### 1. 实车夜拍（4 大页面与 MINI 中控红色同心灯环视觉融合）
+### 1. 四套主题全景海报（`JCW-1.1.0`，OPTION → 主题风格一键切换 · 全部为真实 C++ 引擎 `1280×480` 实渲原图）
+
+| 默认主题 · JCW 圆环（7 弧 3D 同心圆） | 主题 01 · BMW M4 GT4（Bosch DDU 赛用矩阵） |
+| :---: | :---: |
+| ![JCW 圆环主题海报](docs/images/theme-00-jcw-ring.png) | ![BMW M4 GT4 主题海报](docs/images/theme-01-bmw-m4-gt4.png) |
+
+| 主题 02 · F1 PCU-8D（方程式纯白顶格网） | 主题 03 · WRC Rally1（拉力赛段 STAGE MODE） |
+| :---: | :---: |
+| ![F1 PCU-8D 主题海报](docs/images/theme-02-f1-pcu-8d.png) | ![WRC Rally1 主题海报](docs/images/theme-03-wrc-rally1.png) |
+
+### 2. 实车夜拍（JCW 同心圆与 MINI 中控红色 LED 灯环视觉融合）
 
 | 01 · 运动仪表（`JCW Gauge`） | 02 · 油耗与行程（`Fuel / Trip`） |
 | :---: | :---: |
@@ -28,10 +38,6 @@
 | 03 · 性能计时（`Performance`） | 04 · 车辆状态（`Vehicle Status`） |
 | :---: | :---: |
 | ![03 性能计时实拍](docs/images/realcar-03-performance.jpg) | ![04 车辆状态实拍](docs/images/realcar-04-vehicle.jpg) |
-
-### 2. 四大页面功能全景海报（26+ 项实时数据）
-
-![JCW Gauge 全景运动仪表功能总览](docs/images/jcw-gauge-poster.png)
 
 ---
 
@@ -66,17 +72,18 @@
 
 ---
 
-## 三、四大页面功能详解
+## 三、四大页面与主题切换详解
 
-安装后入口位于中控 **「MINI 互联应用 → JCW Gauge」**，支持 iDrive 旋钮与触控操作；在任意页面按实体 **`OPTION`** 键（或进入「设置」页）即可在 4 个页面间无缝切换：
+安装后入口位于中控 **「MINI 互联应用 → JCW Gauge」**，支持 iDrive 旋钮与触控操作；在任意页面按实体 **`OPTION`** 键即可在 **4 个功能页面** 间切换，或进入 **「主题风格」** 子菜单（`hmiState 18`）在 **JCW 圆环 / BMW M4 GT4 / F1 PCU-8D / WRC Rally1** 四套主题间一键切换并持久化记忆：
 
 ### 01 · 运动仪表（`JCW Gauge` / 主页）
-| 区域 | 显示项 | 标定与交互细节 |
+| 区域（以默认 JCW 圆环 7 弧为例） | 显示项 | 标定与交互细节 |
 |---|---|---|
-| 左侧弧环 | **冷却液温度**（°C）、**机油温度**（°C） | 按冷车蓝 / 正常绿 / 高温橙红平滑变色；自动过滤冷车 `oil=0` 占位；带本行程最高温金色峰值刻度 |
+| 左侧弧环 | **油门开度（%）/ 制动强度** | 实时开度弧条 + 峰值金标；制动经开关量与纵向减速度融合标定，脚感线性真实 |
+| 左侧弧环 | **发动机转速（`0–7000 rpm`）** | 实时转速弧条、`6500 rpm` 红线警告区与本行程最高转速金标；三套赛车主题同步提供顶部换挡 LED 提示条 |
+| 左侧弧环 | **挡位与换挡提示** | 实时显示 `P / R / N / D1–D8` 及原车升/降挡建议箭头 |
 | 中央圆盘 | **实时 G-FORCE 二维表** | 实时横向/纵向 G 点、运动轨迹残影拖尾、上/下/左/右四向最大 G 值记录（刹车/加速/左弯/右弯） |
-| 右侧弧环 | **挡位与换挡提示** | 实时显示 `P / R / N / D1–D8` 及原车升/降挡建议箭头 |
-| 右侧弧环 | **油门开度（%）/ 制动强度** | 实时开度弧条 + 峰值金标；制动经开关量与纵向减速度融合标定，脚感线性真实 |
+| 右侧弧环 | **机油温度（°C）**、**冷却液温度（°C）** | 按冷车蓝 / 正常绿 / 高温橙红平滑变色；自动过滤冷车 `oil=0` 占位；带本行程最高温金色峰值刻度 |
 | 右侧弧环 | **发动机扭矩（N·m）**、**发动机功率（kW）** | `0–360 N·m` 实时扭矩、`0–170 kW` 实时功率（由 `torque × rpm` 计算），均带本行程金色峰值刻度 |
 
 ### 02 · 油耗与行程（`油耗与行程`）
@@ -122,19 +129,19 @@
 
 ### 方式 A：普通用户免编译直刷（无需配置编译环境）
 
-如果你只需要在同平台车机上直接使用，无需安装 Zig 或配置编译链，可直接到 **[Releases 页面](https://github.com/cerary/MINI-EntryNav2-JCW-Gauge/releases/latest)** 下载已编译好的直刷包 **`GaugeApp-JCW-v1.0.3-EntryNav2-1280x480.tar`**（内置 `install.sh` / `uninstall.sh` 与动态库校验，不含任何原厂闭源库）：
+如果你只需要在同平台车机上直接使用，无需安装 Zig 或配置编译链，可直接到 **[Releases 页面](https://github.com/cerary/MINI-EntryNav2-JCW-Gauge/releases/latest)** 下载最新直刷包（内置 `install.sh` / `uninstall.sh` 与动态库校验，不含任何原厂闭源库）：
 
 > **⚠️ 版本兼容性提示**：Release 内的免编译直刷包基于 **2021 MINI F56 JCW（EntryNav2 1280×480 / 固件 `202005181837` / `eglibc 2.15`）** 编译并实车验证。**如果你的车机版本、固件或屏幕分辨率不同，建议优先采用下方「方式 B：从源码自行编译」的方式**（使用本车 `runtime.tar` 链接并做强符号校验）。`install.sh` 在写入根分区前也会自动调用车机动态链接器预检，若检测到缺少符号会自动中止且不改动系统。
 
 **前置条件**：电脑通过 ENET 线连接车机 OBD 口，且车机已开启 SSH（默认 IP `169.254.1.0`）。
 
 ```sh
-# 1. 在电脑终端将下载好的直刷包传到车机 /tmp
-scp GaugeApp-JCW-v1.0.3-EntryNav2-1280x480.tar root@169.254.1.0:/tmp/
+# 1. 在电脑终端将下载好的直刷包传到车机 /tmp（文件名以 Releases 最新版为准）
+scp GaugeApp.tar root@169.254.1.0:/tmp/
 
 # 2. SSH 登录车机并解压安装（install.sh 会自动校验包完整度、预检动态库并写入 /opt/hmi/data/ro/Plugins/GaugeApp）
 ssh root@169.254.1.0
-cd /tmp && tar -xf GaugeApp-JCW-v1.0.3-EntryNav2-1280x480.tar
+cd /tmp && tar -xf GaugeApp.tar
 cd /tmp/GaugeApp && sh install.sh
 
 # 3. 务必确认根分区已恢复只读（ro）后再重启车机生效
@@ -142,11 +149,11 @@ grep ' / ' /proc/mounts
 reboot
 ```
 
-重启后进入车机 **MINI 互联应用 → JCW Gauge** 即可使用（按旋钮 `OPTION` 键切换 4 个页面）。
+重启后进入车机 **MINI 互联应用 → JCW Gauge** 即可使用（按旋钮 `OPTION` 键切换 4 个页面或进入「主题风格」切换 4 套主题）。
 
 - **免卸载临时停用**：`touch /var/local/data/GaugeApp/app.disable && reboot`（完全不触碰只读根分区）。
 - **一键卸载恢复原厂**：进入 `/tmp/GaugeApp` 运行 `sh uninstall.sh`，确认 `/` 回到 `ro` 后 `reboot`。
-- **实车诊断日志**：查看 `/var/local/data/GaugeApp/gauge-app.log` 可确认加载版本、22 路 CDS 首包与每一次切屏停绘记录。
+- **实车诊断日志**：查看 `/var/local/data/GaugeApp/gauge-app.log` 可确认加载版本、22 路 CDS 首包、主题切换与每一次切屏停绘记录。
 
 ---
 
@@ -159,7 +166,7 @@ make -C tests check
 python3 tests/jcw_resource_test.py
 ```
 
-覆盖范围：CDS 报文解析与边界值、刹车融合/油耗校准/四页快照量化（`test_jcw_snapshot`）、完整 PluginApp 生命周期（开机首帧、后台防偷画、`200ms/500ms` 动态切档、无标题切屏停绘、`app-guard` 3 次熔断）以及安装包脚本测试。
+覆盖范围：CDS 报文解析与边界值、刹车融合/油耗校准/四页快照量化（`test_jcw_snapshot`）、RHMI XML 全局 ID 唯一性断言、完整 PluginApp 生命周期（开机首帧、后台防偷画、`200ms/1000ms` 动态切档、退后台 0 KB 缓冲释放、4 主题切换与跨重启持久化、未清队列重入防双循环、`app-guard` 3 次熔断）以及安装包脚本测试。
 
 #### 2. EntryNav2 ARMv7 离线交叉编译与强符号校验
 

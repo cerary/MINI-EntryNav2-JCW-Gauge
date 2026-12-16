@@ -17,9 +17,19 @@ A native **MINI F56 JCW** sport instrumentation `PluginApp` (`libGaugeApp.so`) r
 
 ---
 
-## 1. Real-Vehicle Night Photos & Feature Overview
+## 1. Four Built-in Theme Posters & Real-Vehicle Shots
 
-### 1. Real-Vehicle Cockpit Shots (Concentric Arcs Aligned with the MINI LED Ring)
+### 1. Four Built-in Themes (`JCW-1.1.0`, Switchable via `OPTION → 主题风格` · Native `1280×480` C++ Renders)
+
+| Default · JCW Ring (7-Arc 3D Concentric) | Theme 01 · BMW M4 GT4 (Bosch DDU Grid) |
+| :---: | :---: |
+| ![JCW Ring Theme Poster](docs/images/theme-00-jcw-ring.png) | ![BMW M4 GT4 Theme Poster](docs/images/theme-01-bmw-m4-gt4.png) |
+
+| Theme 02 · F1 PCU-8D (Pure White Formula Grid) | Theme 03 · WRC Rally1 (STAGE MODE) |
+| :---: | :---: |
+| ![F1 PCU-8D Theme Poster](docs/images/theme-02-f1-pcu-8d.png) | ![WRC Rally1 Theme Poster](docs/images/theme-03-wrc-rally1.png) |
+
+### 2. Real-Vehicle Cockpit Shots (Concentric Arcs Aligned with the MINI LED Ring)
 
 | 01 · Sport Monitor (`JCW Gauge`) | 02 · Fuel & Trip (`油耗与行程`) |
 | :---: | :---: |
@@ -28,10 +38,6 @@ A native **MINI F56 JCW** sport instrumentation `PluginApp` (`libGaugeApp.so`) r
 | 03 · Performance Timer (`性能计时`) | 04 · Vehicle Status (`车辆状态`) |
 | :---: | :---: |
 | ![03 Performance Timer](docs/images/realcar-03-performance.jpg) | ![04 Vehicle Status](docs/images/realcar-04-vehicle.jpg) |
-
-### 2. Complete 4-Page Feature Poster (26+ Live Telemetry Metrics)
-
-![JCW Gauge 4-Page Feature Overview](docs/images/jcw-gauge-poster.png)
 
 ---
 
@@ -65,11 +71,11 @@ Because `libGaugeApp.so` runs directly inside `HmiMain3D` on a dual-core Cortex-
 
 ---
 
-## 3. Detailed Breakdown of the 4 Pages
+## 3. Detailed Breakdown of the 4 Pages & Theme Switcher
 
-Accessible under **MINI Connected → JCW Gauge** with full iDrive rotary controller and touchscreen support; press the physical **`OPTION`** button (or open Settings) to switch between pages:
+Accessible under **MINI Connected → JCW Gauge** with full iDrive rotary controller and touchscreen support; press the physical **`OPTION`** button to switch between the 4 pages or open **`主题风格` (`hmiState 18`)** to switch among all 4 built-in themes with persistent memory across restarts:
 
-1. **Page 1 · Sport Monitor (`JCW Gauge`)**: Coolant & oil temperatures (dynamic cold/warm/hot color ramps + peak ticks), 2D G-Force meter (live dot, decaying trail, 4-way max G), gear & shift advisor (`P/R/N/D1–D8`), throttle % + peak, fused brake intensity + peak, live torque (`0–360 N·m`) + peak, and live power (`0–170 kW`) + peak.
+1. **Page 1 · Sport Monitor (`JCW Gauge`)**: Left 3 arcs for throttle/fused brake + peak, live engine RPM (`0–7000 rpm` with 6500 redline), and gear & shift advisor (`P/R/N/D1–D8`); Center 2D G-Force obsidian dot matrix (live dot, decaying trail, 4-way max G); Right 4 arcs for oil & coolant temperatures (cold/warm/hot ramps + peak ticks), live torque (`0–360 N·m`) + peak, and live power (`0–170 kW`) + peak. Motorsport themes add hardware-style shift LED bars and status annunciators.
 2. **Page 2 · Fuel & Trip (`油耗与行程`)**: Live fuel consumption (`L/100km` moving, auto-switches to `L/h` at idle), 5-minute 30-bar fuel history chart, tank level (L), estimated range (km), trip average consumption, fuel consumed (L), trip distance & elapsed time, plus automatic tank-level fuel calibration.
 3. **Page 3 · Performance Timer (`性能计时`)**: Live `0–100 km/h` sprint timer with progress halo & best run (with F56 JCW 6.1s factory reference), `60–100 km/h` and `80–120 km/h` rolling acceleration timers, `100–0 km/h` braking distance (m), and `1/4 mile` (400 m) drag timer.
 4. **Page 4 · Vehicle Status (`车辆状态`)**: Live 3-spoke steering wheel angle simulator (synced 12-o'clock red marker, outer blue sweep arc, exact degrees, `← 左打 / 回正 / 右打 →`), engine state (Running / Cranking / Off), exterior & interior temperatures (`0.1°C`), A/C evaporator temperature, 12V battery charge % (low-charge alert color), and factory trip-computer average fuel/speed footer.
@@ -82,7 +88,7 @@ Accessible under **MINI Connected → JCW Gauge** with full iDrive rotary contro
 
 ### Option A: Prebuilt Release Package (No Compilation Required)
 
-End users on a matching head unit can download the ready-to-install **`GaugeApp-JCW-v1.0.3-EntryNav2-1280x480.tar`** directly from **[GitHub Releases](https://github.com/cerary/MINI-EntryNav2-JCW-Gauge/releases/latest)** (includes `install.sh`, `uninstall.sh`, and `FILES` integrity manifest; zero proprietary OEM libraries):
+End users on a matching head unit can download the latest ready-to-install **`GaugeApp.tar`** directly from **[GitHub Releases](https://github.com/cerary/MINI-EntryNav2-JCW-Gauge/releases/latest)** (includes `install.sh`, `uninstall.sh`, and `FILES` integrity manifest; zero proprietary OEM libraries):
 
 > **⚠️ Firmware Compatibility Note**: The prebuilt package was compiled and car-verified on a **2021 MINI F56 JCW (EntryNav2 1280×480 / firmware `202005181837` / `eglibc 2.15`)**. **If your head unit firmware, hardware variant, or screen resolution differs, building from source (Option B below) against your own head unit's `runtime.tar` is recommended.** `install.sh` also runs an on-unit dynamic linker pre-check before touching `/` and aborts cleanly if any symbol is missing.
 
@@ -90,11 +96,11 @@ End users on a matching head unit can download the ready-to-install **`GaugeApp-
 
 ```sh
 # 1. Copy the downloaded package to /tmp on the head unit
-scp GaugeApp-JCW-v1.0.3-EntryNav2-1280x480.tar root@169.254.1.0:/tmp/
+scp GaugeApp.tar root@169.254.1.0:/tmp/
 
 # 2. SSH into the head unit and install
 ssh root@169.254.1.0
-cd /tmp && tar -xf GaugeApp-JCW-v1.0.3-EntryNav2-1280x480.tar
+cd /tmp && tar -xf GaugeApp.tar
 cd /tmp/GaugeApp && sh install.sh
 
 # 3. Verify '/' is back to 'ro' before rebooting
