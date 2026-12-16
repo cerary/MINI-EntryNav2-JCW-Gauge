@@ -15,15 +15,22 @@ class Resources(unittest.TestCase):
             self.assertEqual(xml.find('.//entryButton').get('action'), '8')
             self.assertEqual(xml.find('.//hmiAction[@id="8"]').get('target'), '10')
             states = {s.get('id'):s for s in xml.iter('hmiState')}
-            self.assertEqual(set(states), {'10','15','16','17'})
+            self.assertEqual(set(states), {'10','15','16','17','18'})
             for state, model in [('10','99'),('15','1099'),('16','2099'),('17','3099')]:
                 nodes = states[state].findall('./components/*')
                 self.assertEqual([(x.tag,x.get('model')) for x in nodes], [('image',model)])
                 self.assertEqual({p.get('id'):p.get('value') for p in nodes[0].iter('property')},
                     {'2':'false','3':'true','9':'1280','10':'480','20':'0','21':'0'})
-            self.assertEqual([b.get('action') for b in states['10'].findall('./optionComponents/button')], ['8','11','13','14'])
+            self.assertEqual([b.get('action') for b in states['10'].findall('./optionComponents/button')], ['8','11','13','14','19'])
             self.assertEqual([(c.tag,c.get('id'),c.get('model')) for c in states['10'].findall('./optionComponents/*')[4:]],
-                [('separator','605',None),('label','607','47')])
+                [('separator','605',None),('button','614','85'),('separator','606',None),('label','607','47')])
+            # Theme selector state 18: 4 strict 1:1 raAction buttons (30..33) + credit footer
+            theme_btns = states['18'].findall('./components/button')
+            self.assertEqual([(b.get('action'), b.get('text')) for b in theme_btns],
+                [('30','JCW 圆环'),('31','BMW M4 GT4'),('32','F1 PCU-8D'),('33','WRC Rally1')])
+            # Global RHMI ID uniqueness across actions, models, events, states, components (excluding <property>)
+            all_ids = [el.get('id') for el in xml.iter() if el.tag != 'property' and el.get('id') is not None]
+            self.assertEqual(len(all_ids), len(set(all_ids)), f'duplicate RHMI IDs: {all_ids}')
             self.assertEqual([(x.get('id'),x.get('target')) for x in xml.iter('focusEvent')], [('90','10'),('92','15'),('93','16'),('94','17')])
 
 if __name__ == '__main__': unittest.main()

@@ -35,11 +35,18 @@ void writeFileAtomically(const char* path, const char* text, bool doSync) {
     mkdir(kDataDir, 0755);
     FILE* f = fopen(tmp, "w");
     if (!f) { elog("cannot write %s", tmp); return; }
-    fputs(text, f);
-    fflush(f);
-    if (doSync) fsync(fileno(f));
-    fclose(f);
-    if (rename(tmp, path) != 0) elog("cannot rename %s", tmp);
+    bool ok = fputs(text, f) != EOF && fflush(f) == 0 && !ferror(f);
+    if (ok && doSync && fsync(fileno(f)) != 0) ok = false;
+    if (fclose(f) != 0) ok = false;
+    if (!ok) {
+        unlink(tmp);
+        elog("write failed (preserved %s)", path);
+        return;
+    }
+    if (rename(tmp, path) != 0) {
+        unlink(tmp);
+        elog("cannot rename %s", tmp);
+    }
 }
 
 void oneLine(char* text) {

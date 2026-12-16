@@ -48,9 +48,9 @@ if exist "%LIB%" del "%LIB%"
 echo [BUILD] libGaugeApp.so for NBT Evo (QNX 6.5, ARMv7, GNU libstdc++ like HmiMain3D)
 qcc -Vgcc_ntoarmv7le_gpp -O2 -Wall -Wc,-Wextra -Wc,-std=gnu++98 -D_QNX_SOURCE -fPIC -fvisibility=hidden -I src ^
     -shared -Wl,-soname,libGaugeApp.so -o "%LIB%" ^
-    src\engine_data.cpp src\cds.cpp src\render.cpp src\frames.cpp src\storage.cpp src\log.cpp ^
+    src\engine_data.cpp src\cds.cpp src\render.cpp src\jcw_draw.cpp src\jcw_themes.cpp src\frames.cpp src\storage.cpp src\log.cpp ^
     lib\NBT_evo_libs\libAppFramework.A.so lib\NBT_evo_libs\libCoreFramework.A.so ^
-    -Wl,--allow-shlib-undefined -lang-c++
+    -Wl,--allow-shlib-undefined -lang-c++ -lz
 if errorlevel 1 (
     echo [FAILED] qcc reported an error - send the messages above
     exit /b 1

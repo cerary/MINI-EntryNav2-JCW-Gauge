@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // JCW RGBA8888 software display (1280x480 transparent canvas centered on MINI F56 physical ring).
 // Unified 3D CNC metallic-channel & deep smoked-obsidian aesthetic adapting cleanly across:
 //   - MINI ID5 dark navy ambient theme
@@ -35,6 +36,9 @@ const double rad = 0.017453292519943295;
 // Single-page on-demand static 3D backdrop cache (serialized by render.cpp drawMutex).
 Byte *g_staticBg = 0;
 int g_cachedKey = -1;
+double g_trailStamp[21][21];
+double g_trailPrev = 0.0;
+bool g_trailSeen[21][21];
 
 double lo(double a, double b) { return a < b ? a : b; }
 double hi(double a, double b) { return a > b ? a : b; }
@@ -476,9 +480,13 @@ struct Canvas {
 struct Number {
   char s[48];
   Number(const View &v, int i, int precision, const char *unit = "") {
-    if (valid(v, i))
-      snprintf(s, sizeof s, "%.*f%s", precision, v.v[i], unit);
-    else
+    if (valid(v, i)) {
+      double x = v.v[i];
+      double eps = 0.5;
+      for (int k = 0; k < precision; ++k) eps *= 0.1;
+      if (x < 0.0 && -x < eps) x = 0.0;
+      snprintf(s, sizeof s, "%.*f%s", precision, x, unit);
+    } else
       strcpy(s, "—");
   }
 };
@@ -711,10 +719,8 @@ void drawHomeDynamic(Canvas &p, const View &v) {
   const double radius = 168.0, grid = 15.6;
   bool live = valid(v, 8) && valid(v, 9), clock = valid(v, 37);
   double now = clock ? v.v[37] : 0, dx = 0, dy = 0, g = 0;
-  static double stamp[21][21], previous;
-  static bool seen[21][21];
-  if (!clock || now < previous) memset(seen, 0, sizeof seen);
-  previous = now;
+  if (!clock || now < g_trailPrev) memset(g_trailSeen, 0, sizeof g_trailSeen);
+  g_trailPrev = now;
   if (live) {
     double x = v.v[8], y = v.v[9];
     g = sqrt(x * x + y * y);
@@ -724,15 +730,16 @@ void drawHomeDynamic(Canvas &p, const View &v) {
     if (clock) {
       int i = (int)floor(dx / grid + 0.5) + 10, j = (int)floor(dy / grid + 0.5) + 10;
       if (i >= 0 && i < 21 && j >= 0 && j < 21) {
-        seen[j][i] = true;
-        stamp[j][i] = now;
+        g_trailSeen[j][i] = true;
+        g_trailStamp[j][i] = now;
       }
     }
   }
   for (int j = -10; j <= 10; ++j)
     for (int i = -10; i <= 10; ++i) {
-      if (!seen[j + 10][i + 10]) continue;
-      double f = sat(1.0 - (now - stamp[j + 10][i + 10]) / 10.0);
+      if (!g_trailSeen[j + 10][i + 10]) continue;
+      // Aligned with render.cpp kFadeMs = 4000 ms so trail fades cleanly to 0 before redraw stops.
+      double f = sat(1.0 - (now - g_trailStamp[j + 10][i + 10]) / 4.0);
       if (f <= 0.01) continue;
       double x = i * grid, y = j * grid;
       if (sqrt(x * x + y * y) > radius) continue;
@@ -844,7 +851,7 @@ void drawTripDynamic(Canvas &p, const View &v) {
   p.text(p.cx + 360, p.cy + 2, Number(v, 22, 1).s, 43, white);
   p.text(p.cx + 506, p.cy + 2, Number(v, 23, 1).s, 43, white);
 
-  bool idle = valid(v, 28) && v.v[28] < 5;
+  bool idle = !valid(v, 24) && valid(v, 25);
   int rate = idle ? 25 : 24;
   p.text(p.cx, p.cy - 16, Number(v, rate, 1).s, 73, white);
   p.text(p.cx, p.cy + 38, idle ? "L/h" : "L/100 km", 20, dimCol);
@@ -997,7 +1004,7 @@ void drawVehicleDynamic(Canvas &p, const View &v) {
 
   const char *engTxt = "发动机  —";
   Color engCol = dimCol;
-  if (valid(v, 43)) {
+  if (valid(v, 43) && v.v[43] >= 0.0 && v.v[43] <= 20.0) {
     int st = (int)(v.v[43] + 0.5);
     if (st == 2)      { engTxt = "发动机  运行中"; engCol = greenText; }
     else if (st == 1) { engTxt = "发动机  启动中"; engCol = gold; }
@@ -1046,6 +1053,7 @@ void releaseCache() {
     g_staticBg = 0;
   }
   g_cachedKey = -1;
+  memset(g_trailSeen, 0, sizeof g_trailSeen);
 }
 
 void draw(int screen, const View &v, unsigned char *rgb) {

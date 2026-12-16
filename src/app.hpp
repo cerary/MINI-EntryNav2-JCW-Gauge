@@ -24,7 +24,7 @@
 #else
 #define ENGINE_APP_TARGET "NBT Evo"
 #endif
-#define ENGINE_APP_VERSION "JCW-1.0.3 " ENGINE_APP_TARGET
+#define ENGINE_APP_VERSION "JCW-1.1.0 " ENGINE_APP_TARGET
 
 #ifndef GAUGE_DATA_DIR
 #ifdef GAUGE_ENTRYNAV2
@@ -48,7 +48,7 @@ namespace ga {
 // ---- constants (const at namespace scope: the same value in every module, no symbol) -----------------------------
 const unsigned    kSubscribeDelayMs = 1500;  // CDS handlers are registered ~1.5 s after onInit, like NBT-AAD / SecurityMenu
 const unsigned    kRenderMs = 200;           // 5 FPS while a gauge screen is visible (matches upstream smooth rate)
-const unsigned    kIdleRenderMs = 500;       // 2 Hz lightweight idle poll while hidden (no draw/encode/updateModel)
+const unsigned    kIdleRenderMs = 1000;      // 1 Hz lightweight idle poll while hidden (0 draw/encode/updateModel, 0 KB buffers)
 const long        kGraphicFallbackMs = 10000;// only if no hmi.graphicalContext ever arrived after subscribing
 const long        kNoDataWarnS = 25;         // log once when no CDS value arrived this long after subscribing
 const long        kSaveEveryS = 300;         // periodic maxima/kept snapshot interval (5 min; finalized on exit)
@@ -154,7 +154,7 @@ struct FrameSink {
 FrameSink pluginSink(bmw::PluginApp* app);   // PluginApp::updateModel(model, bmw::Image)
 enum RenderMode { kOnlyChanged, kEverything };
 int renderScreen(const FrameSink&, int screen, RenderMode);
-void invalidateScreens();
+void invalidateScreens(bool resetPeaks = true);
 void releaseRenderer();
 void renderVisible(const FrameSink&);
 int screenForTitle(const char*);

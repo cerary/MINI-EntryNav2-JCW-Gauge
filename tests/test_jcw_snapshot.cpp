@@ -13,11 +13,12 @@ AppState g_state;
 long now=1000;
 long monoMs(){ return now; }
 }
-static int state, draws;
+static int state, themeSeen, draws;
 static unsigned model;
 static bool accept;
 static jcw::View captured;
 void jcw::draw(int s,const View& v,unsigned char* rgb) { state=s;captured=v;++draws;memset(rgb,0,1280*480*4); }
+void jcw::drawTheme(int t,int s,const View& v,unsigned char* rgb) { themeSeen=t; jcw::draw(s,v,rgb); }
 void jcw::releaseCache() {}
 static bool sink(void*,unsigned m,const unsigned char* png,unsigned n) {
     assert(n>57 && png[0]==137);model=m;return accept;
@@ -87,5 +88,14 @@ int main(){
     assert(!renderScreen(out, 3, kOnlyChanged) && draws == dBefore);
     m.steer = -144.2;
     assert(renderScreen(out, 3, kOnlyChanged) && draws == dBefore + 1);
+    // Switching theme forces redraw & passes extended real CDS slots (speed/fuel/steer/battery) on P0
+    g_state.settings.color = jcw::kThemeM4Gt4;
+    m.hasSpeed=true; m.speed=118; m.hasFuel=true; m.fuel=28.4;
+    assert(renderScreen(out, 0, kOnlyChanged) && themeSeen == jcw::kThemeM4Gt4);
+    assert(captured.ok[28] && fabs(captured.v[28]-118.0)<1e-6 && captured.ok[20] && fabs(captured.v[20]-28.4)<1e-6);
+    assert(captured.ok[42] && fabs(captured.v[42]-72.0)<1e-6 && captured.ok[38] && fabs(captured.v[38]+144.2)<1e-6);
+    g_state.settings.color = jcw::kThemeJcwRing;
+    assert(renderScreen(out, 0, kOnlyChanged) && themeSeen == jcw::kThemeJcwRing);
+    assert(!captured.ok[28] && !captured.ok[20]);
     releaseRenderer();
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // JCW: one complete PNG for the selected raImageModel, no frame packs.
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include "app.hpp"
@@ -9,22 +10,47 @@
 
 namespace ga {
 namespace {
-unsigned char rgb[jcw::row*jcw::height], png[jcw::maxPng];
+// On-demand RGBA + PNG + zlib buffers (~5.2 MB total): allocated only when actively drawing,
+// freed immediately when hidden behind CarPlay/RVC/menus so idle RAM overhead is 0 KB.
+unsigned char* rgb = NULL;
+unsigned char* png = NULL;
+bool buffersHeld = false;
 jcw::Encoder g_encoder;
-jcw::View shown[4]; bool valid[4];
+jcw::View shown[4]; bool valid[4]; int shownTheme[4];
 long lastMotion;
 long lastDrawMs[4];
 long lastFallbackMs;
 long lastWarmupMs;
 double brakePeakFrac;
 pthread_mutex_t drawMutex = PTHREAD_MUTEX_INITIALIZER;
+
+bool ensureBuffersLocked() {
+    if (!rgb) rgb = static_cast<unsigned char*>(malloc(jcw::row * jcw::height));
+    if (!png) png = static_cast<unsigned char*>(malloc(jcw::maxPng));
+    if (!rgb || !png) {
+        free(rgb); rgb = NULL;
+        free(png); png = NULL;
+        return false;
+    }
+    buffersHeld = true;
+    return true;
+}
+
+void releaseBuffersLocked() {
+    jcw::releaseCache();
+    g_encoder.release();
+    if (rgb) { free(rgb); rgb = NULL; }
+    if (png) { free(png); png = NULL; }
+    buffersHeld = false;
+}
 void field(jcw::View& v,int i,bool ok,double x) { if(ok) { v.ok[i]=true; v.v[i]=x; } }
 
 double snap(double x, double step) {
-    if (step <= 0.0) return x;
+    if (step <= 0.0) return x == 0.0 ? 0.0 : x;
     double q = x / step;
     double r = q >= 0.0 ? floor(q + 0.5) : -floor(-q + 0.5);
-    return r * step;
+    double out = r * step;
+    return out == 0.0 ? 0.0 : out; // normalize -0.0 -> +0.0 for deterministic memcmp dirty-diff
 }
 
 double fieldStep(int i) {
@@ -79,7 +105,7 @@ double brakeFraction(const eng::Metrics& m, double brakeFull, long now) {
     return rawFrac;
 }
 
-void snapshot(jcw::View& v, int page, long now) {
+void snapshot(jcw::View& v, int page, int theme, long now) {
     const AppState& g=g_state;
     const eng::Metrics& m=g.metrics;
     if(page==0) {
@@ -103,6 +129,24 @@ void snapshot(jcw::View& v, int page, long now) {
         field(v,19,mx.has[eng::kGPower],mx.v[eng::kGPower]*kw);
         field(v,46,m.hasRpm,m.rpm);
         field(v,47,g.rpmPeak>0,g.rpmPeak);
+        // Motorsport themes (1..3) also surface already-subscribed real CDS metrics on P0;
+        // JCW Ring (theme 0) omits them so its dirty-diff cadence stays untouched.
+        if(theme > 0) {
+            const eng::Trip& t=g.trip;
+            bool fuel=g.cal.factor>0 && t.hasCounter && m.hasConsumption;
+            double litres=t.litres(g.cal.factor), rate=0;
+            bool hasRate=fuel && t.litresPerHour(now,g.cal.factor,&rate);
+            bool moving=m.hasSpeed && m.speed>=3;
+            field(v,20,m.hasFuel,m.fuel);
+            field(v,21,m.hasRange,m.range);
+            field(v,22,fuel && t.km>=0.5, t.km>0 ? litres*100/t.km : 0);
+            field(v,24,hasRate && moving,moving ? rate*100/m.speed : 0);
+            field(v,25,hasRate && m.hasSpeed && !moving,rate);
+            field(v,28,m.hasSpeed,m.speed);
+            field(v,38,m.hasSteer,m.steer);
+            field(v,42,m.hasBattery,m.battery);
+            field(v,43,m.hasEngineStatus,m.engineStatus);
+        }
     } else if(page==1) {
         const eng::Trip& t=g.trip;
         bool fuel=g.cal.factor>0 && t.hasCounter && m.hasConsumption;
@@ -139,6 +183,35 @@ void snapshot(jcw::View& v, int page, long now) {
         field(v,44,m.hasAvgConsumption,m.avgConsumption);
         field(v,45,m.hasAvgSpeed,m.avgSpeed);
     }
+    // Motorsport themes (1..3) render hardware bezel LEDs (shift/temp/brake/fuel/batt) and WRC STAGE/ROAD
+    // on secondary pages too; supply only the discrete/thresholded signals actually drawn by each theme's
+    // shell so secondary pages never waste CPU redrawing on invisible 0.01g / 10 rpm jitter.
+    if(theme > 0 && page != 0) {
+        if (theme == 3) {
+            // WRC secondary pages show STAGE/ROAD badge + gear only (no bezel LEDs).
+            field(v,4,m.hasGear && m.gear>=1 && m.gear<=12,m.gear);
+            if (!v.ok[28]) field(v,28,m.hasSpeed,m.speed >= 5.0 ? 10.0 : 0.0);
+        } else {
+            // GT4 (1) & F1 (2): bezel shift LEDs + warning LEDs only (aligned with exact jcw_themes.cpp thresholds).
+            const double bf=brakeFraction(m,g.brakeFull,now);
+            if (!v.ok[0]) field(v,0,m.hasCoolant,m.coolant >= 112.0 ? 115.0 : 90.0);
+            if (!v.ok[1]) field(v,1,m.hasOil,m.oil >= 120.0 ? 125.0 : 95.0);
+            if (!v.ok[2]) field(v,2,m.hasPedal,m.pedal >= 90.0 ? 95.0 : 0.0);
+            if (!v.ok[3]) field(v,3,m.hasBrake,bf > 0.0 ? 1.0 : 0.0);
+            if (!v.ok[5]) field(v,5,m.hasShift && m.shift<=2,m.shift);
+            if (!v.ok[20]) field(v,20,m.hasFuel,m.fuel < 8.0 ? 5.0 : 20.0);
+            if (!v.ok[42]) field(v,42,m.hasBattery,m.battery < 40.0 ? 30.0 : 80.0);
+            if (!v.ok[43]) field(v,43,m.hasEngineStatus,m.engineStatus);
+            // Quantize secondary-page RPM to 150 rpm (aligned with 14/15-LED bar step ~170 rpm).
+            if (!v.ok[46]) field(v,46,m.hasRpm,snap(m.rpm, 150.0));
+            if (theme == 1) {
+                bool hasG = m.hasLatG() && (m.hasLon || (m.hasLonFromSpeed && now-m.speedAtMs<=2000));
+                double gMag = hasG ? sqrt(m.latG()*m.latG() + m.lonG()*m.lonG()) : 0.0;
+                if (!v.ok[8]) field(v,8,hasG,gMag >= 0.70 ? 0.8 : 0.0);
+                if (!v.ok[9]) field(v,9,hasG,0.0);
+            }
+        }
+    }
 }
 }
 
@@ -147,7 +220,13 @@ int renderScreen(const FrameSink& sink,int page,RenderMode mode) {
     MutexLock serial(drawMutex);
     jcw::View v; memset(&v,0,sizeof(v));
     long now=monoMs();
-    { MutexLock lock(g_dataMutex); snapshot(v,page,now); }
+    int theme=0;
+    {
+        MutexLock lock(g_dataMutex);
+        theme = g_state.settings.color;
+        if (theme < 0 || theme >= jcw::kThemeCount) theme = 0;
+        snapshot(v,page,theme,now);
+    }
     jcw::View q; quantizeView(q, v);
     // Include time for the G trail only while it is changing/fading, throttled to 400ms for fade-only ticks.
     bool motion=page==0 && (q.ok[8]!=shown[0].ok[8] || q.ok[9]!=shown[0].ok[9] ||
@@ -155,16 +234,18 @@ int renderScreen(const FrameSink& sink,int page,RenderMode mode) {
     if(motion) lastMotion=now;
     const long kFadeMs = 4000;
     const long kFadeStepMs = 400;
-    bool fade=page==0 && lastMotion>=0 && now-lastMotion<=kFadeMs && (now-lastDrawMs[0]>=kFadeStepMs);
-    bool changed=!valid[page] || memcmp(&q,&shown[page],sizeof(q))!=0;
+    bool fade=page==0 && theme==0 && lastMotion>=0 &&
+        (now-lastMotion<=kFadeMs || lastDrawMs[0]-lastMotion<kFadeMs) && (now-lastDrawMs[0]>=kFadeStepMs);
+    bool changed=!valid[page] || shownTheme[page]!=theme || memcmp(&q,&shown[page],sizeof(q))!=0;
     if(mode==kOnlyChanged && !changed && !fade) return 0;
+    if(!ensureBuffersLocked()) return 0;
     jcw::View paint=v;
     field(paint,37,valid[page] || page!=0 || v.ok[8] || v.ok[9],now/1000.0);
     const int stateIds[]={10,15,16,17};
-    jcw::draw(stateIds[page],paint,rgb);
+    jcw::drawTheme(theme,stateIds[page],paint,rgb);
     unsigned n=g_encoder.encode(rgb,png);
     if(!n || !sink.send(sink.ctx,99+1000*page,png,n)) return 0;
-    shown[page]=q; valid[page]=true; lastDrawMs[page]=now; return 1;
+    shown[page]=q; shownTheme[page]=theme; valid[page]=true; lastDrawMs[page]=now; return 1;
 }
 void renderVisible(const FrameSink& sink) {
     int page;
@@ -181,53 +262,60 @@ void renderVisible(const FrameSink& sink) {
         return;
     }
     long now = monoMs();
-    // Stagger one-time initial placeholder render for secondary pages (1..3) after boot settles,
+    // Stagger one-time initial placeholder render for secondary pages (0..3) after boot settles,
     // so native hmiAction transitions never open a blank state without spiking boot CPU.
-    if (subAtMs >= 0 && now - subAtMs >= 5000 && (lastWarmupMs < 0 || now - lastWarmupMs >= 2000)) {
+    if (subAtMs >= 0 && now - subAtMs >= 5000) {
         int nextInit = -1;
         {
             MutexLock serial(drawMutex);
-            for (int p = 1; p < 4; ++p) {
-                if (!valid[p]) { nextInit = p; break; }
+            if (lastWarmupMs < 0 || now - lastWarmupMs >= 2000) {
+                for (int p = 0; p < 4; ++p) {
+                    if (!valid[p]) { nextInit = p; break; }
+                }
+                if (nextInit >= 0) lastWarmupMs = now;
             }
         }
-        if (nextInit > 0) {
-            lastWarmupMs = now;
+        if (nextInit >= 0) {
             renderScreen(sink, nextInit, kEverything);
-            // Release static 3D backdrop immediately after hidden warmup so exiting keeps 0 extra RAM.
-            { MutexLock serial(drawMutex); jcw::releaseCache(); }
+            // Release RGBA/PNG/zlib/3D caches immediately after hidden warmup so exiting keeps 0 KB extra RAM.
+            { MutexLock serial(drawMutex); releaseBuffersLocked(); }
             return;
         }
     }
-    // Hidden behind another screen (CarPlay, home menu, RVC, etc.): drop the 2.4 MB static backdrop cache.
+    // Hidden behind another screen (CarPlay, home menu, RVC, etc.): drop all ~7.6 MB render/3D/zlib buffers.
     if (page == kVisOther || page == kVisSomeApp) {
         MutexLock serial(drawMutex);
-        jcw::releaseCache();
+        if (buffersHeld) releaseBuffersLocked();
     }
     // Never render in background (kVisOther / kVisSomeApp). For kVisUnknown, only fall back to
     // 1 Hz page-0 updates if the car truly never emits hmi.graphicalContext after kGraphicFallbackMs.
     if (page == kVisUnknown && subAtMs >= 0 && graphicSeen == 0 && now - subAtMs >= kGraphicFallbackMs) {
-        if (lastFallbackMs < 0 || now - lastFallbackMs >= 1000) {
-            lastFallbackMs = now;
-            renderScreen(sink, 0, kOnlyChanged);
+        bool due = false;
+        {
+            MutexLock serial(drawMutex);
+            if (lastFallbackMs < 0 || now - lastFallbackMs >= 1000) {
+                lastFallbackMs = now;
+                due = true;
+            }
         }
+        if (due) renderScreen(sink, 0, kOnlyChanged);
     }
 }
-void invalidateScreens() {
+void invalidateScreens(bool resetPeaks) {
     MutexLock lock(drawMutex);
     jcw::releaseCache();
     memset(valid,0,sizeof(valid));
     memset(shown,0,sizeof(shown));
+    memset(shownTheme,0,sizeof(shownTheme));
     memset(lastDrawMs,0,sizeof(lastDrawMs));
     lastMotion=-1;
     lastFallbackMs=-1;
     lastWarmupMs=-1;
-    brakePeakFrac=0;
+    if (resetPeaks) brakePeakFrac=0;
 }
 void releaseRenderer() {
     MutexLock lock(drawMutex);
-    jcw::releaseCache();
-    g_encoder.release();
+    releaseBuffersLocked();
 }
 int screenForTitle(const char* t) {
     const char* const names[][7]={{"JCW","JCW Gauge","运动仪表","JCW HOME","JCW SPORT MONITOR","GAUGE APP","Home"},

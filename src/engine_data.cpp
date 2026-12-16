@@ -22,8 +22,10 @@
 #define RTLD_DEFAULT ((void*)-2)   // QNX value
 #endif
 #include "app.hpp"
+#include "jcw_draw.hpp"
 
 namespace ga {
+GA_STATIC_ASSERT(jcw::kThemeCount == eng::ids::kColorCount, theme_count_matches_settings);
 
 // ---- the shared state -----------------------------------------------------------------------------------------------
 pthread_mutex_t g_dataMutex = PTHREAD_MUTEX_INITIALIZER;
@@ -53,38 +55,49 @@ void AppState::startRun(long nowMs) {
 
 namespace {
 
-bmw::PluginApp* g_app = NULL;                // set in create, cleared in finalize / destroy
+bmw::PluginApp* g_app = NULL;                // set in create/init, cleared in finalize / destroy (under g_dataMutex)
+unsigned g_runGen = 0;                       // incremented on init/finalize; bound per-Runnable to drop stale timers
+unsigned g_subscribedGen = 0;                // ensures subscribeAll runs at most once per generation
 
 // ---- bmw::Runnable stand-in (vtable: offset-to-top, typeinfo, ~D1, ~D0, run), copied from libCoreFramework's own
 // vtable so the type info is right. Static objects, so the destructor slots are no-ops. Same technique as NBT-AAD.
-struct StandInRunnable { void** vptr; };
+// Each posted Runnable carries its own immutable generation token so stale queued callbacks cannot leak across re-init.
+struct StandInRunnable { void** vptr; unsigned gen; };
 void runnableNoop(void*) {}
 
-void initRunnable(StandInRunnable& r, void** vtbl /* 5 slots */, void (*run)(void*)) {
+void initVtbl(void** vtbl /* 5 slots */, void (*run)(void*)) {
     void** base = reinterpret_cast<void**>(dlsym(RTLD_DEFAULT, "_ZTVN3bmw8RunnableE"));
     if (base) memcpy(vtbl, base, 5 * sizeof(void*));
     else { vtbl[0] = NULL; vtbl[1] = NULL; }
     vtbl[2] = reinterpret_cast<void*>(&runnableNoop);
     vtbl[3] = reinterpret_cast<void*>(&runnableNoop);
     vtbl[4] = reinterpret_cast<void*>(run);
-    r.vptr = vtbl + 2;
 }
 
-StandInRunnable g_subRunnable;
-StandInRunnable g_renderRunnable;
+const unsigned kGenSlots = 8;
+StandInRunnable g_subSlots[kGenSlots];
+StandInRunnable g_renderSlots[kGenSlots];
+unsigned g_subSlotIdx = 0;
+unsigned g_renderSlotIdx = 0;
 void* g_subVtbl[5];
 void* g_renderVtbl[5];
+bool g_vtblsReady = false;
 
-void post(bmw::PluginApp* app, StandInRunnable& r, unsigned ms) {
+void postGen(bmw::PluginApp* app, StandInRunnable* slots, unsigned& idx, void** vtbl, unsigned gen, unsigned ms) {
+    StandInRunnable& r = slots[idx++ % kGenSlots];
+    r.vptr = vtbl + 2;
+    r.gen = gen;
     app->post(reinterpret_cast<bmw::Runnable*>(&r), ms);
 }
 
 // ---- the render tick (every kRenderMs) ------------------------------------------------------------------------------
-void renderRun(void* /*self*/) {
-    bmw::PluginApp* app = g_app;
-    if (!app) return;                                    // finalized: do not post again
+void renderRun(void* self) {
+    const unsigned myGen = static_cast<StandInRunnable*>(self)->gen;
+    bmw::PluginApp* app = NULL;
     {
         MutexLock lock(g_dataMutex);
+        if (!g_app || myGen != g_runGen) return;         // finalized or superseded by a newer init
+        app = g_app;
         const long now = monoMs();
         g_state.trip.tick(now, g_state.cal.factor > 0 && g_state.metrics.hasConsumption ? g_state.cal.factor : 0);
         if (g_state.perf.hasPrev && now - g_state.perf.prevMs > 3000 &&
@@ -95,6 +108,8 @@ void renderRun(void* /*self*/) {
     saveDueFiles();
     markStableWhenDue();
     bool warnNoData = false;
+    unsigned nextDelayMs = kIdleRenderMs;
+    bool repost = false;
     {
         MutexLock lock(g_dataMutex);
         if (!g_state.noDataLogged && g_state.subscribedAt >= 0 && g_state.totalSeen == 0 &&
@@ -102,41 +117,70 @@ void renderRun(void* /*self*/) {
             g_state.noDataLogged = true;
             warnNoData = true;
         }
+        nextDelayMs = (g_state.visible >= 0 && g_state.visible <= 3) ? kRenderMs : kIdleRenderMs;
+        repost = (g_app == app && myGen == g_runGen);
     }
     if (warnNoData)
         elog("no CDS value arrived %ld s after subscribing: the car may not publish engine.* / driving.* to plugin "
              "apps, or the subscription failed (see README, 'No data')", kNoDataWarnS);
-    unsigned nextDelayMs;
-    {
-        MutexLock lock(g_dataMutex);
-        nextDelayMs = (g_state.visible >= 0 && g_state.visible <= 3) ? kRenderMs : kIdleRenderMs;
-    }
-    post(app, g_renderRunnable, nextDelayMs);
+    if (repost) postGen(app, g_renderSlots, g_renderSlotIdx, g_renderVtbl, myGen, nextDelayMs);
 }
 
 // ~1.5 s after onInit: every CDS handler, then the render loop.
-void subscribeRun(void* /*self*/) {
-    bmw::PluginApp* app = g_app;
-    if (!app) return;
+void subscribeRun(void* self) {
+    const unsigned myGen = static_cast<StandInRunnable*>(self)->gen;
+    bmw::PluginApp* app = NULL;
+    {
+        MutexLock lock(g_dataMutex);
+        if (!g_app || myGen != g_runGen || g_subscribedGen == myGen) return;
+        g_subscribedGen = myGen;
+        app = g_app;
+    }
     subscribeAll(app);
-    initRunnable(g_renderRunnable, g_renderVtbl, &renderRun);
-    post(app, g_renderRunnable, kIdleRenderMs);
+    bool postRender = false;
+    {
+        MutexLock lock(g_dataMutex);
+        postRender = (g_app == app && myGen == g_runGen);
+    }
+    if (postRender) postGen(app, g_renderSlots, g_renderSlotIdx, g_renderVtbl, myGen, kIdleRenderMs);
 }
 
 // Each navigation action selects its live source even if this head unit never publishes a title.
 typedef bool (*ActionStub)(void*, const bmw::Parcel&);
+int savedPage(int screen) {
+    return screen == 2 ? 1 : screen == 3 ? 2 : screen == 4 ? 3 : 0;
+}
 bool openRememberedPage(void* ctx, const bmw::Parcel&) {
     bmw::PluginApp* app = static_cast<bmw::PluginApp*>(ctx);
     int s;
     {
         MutexLock lock(g_dataMutex);
         // settings.txt retains v1.0.2 screen indices: 0 Home, 2 Trip, 3 Performance, 4 Vehicle.
-        s = g_state.settings.screen == 2 ? 1 : g_state.settings.screen == 3 ? 2 : g_state.settings.screen == 4 ? 3 : 0;
+        s = savedPage(g_state.settings.screen);
         g_state.visible = s;
     }
     renderScreen(pluginSink(app), s, kEverything);
     const unsigned events[] = {90,92,93,94};
     app->triggerEvent(events[s]);
+    return true;
+}
+
+template <int ThemeId>
+bool selectTheme(void* ctx, const bmw::Parcel&) {
+    bmw::PluginApp* app = static_cast<bmw::PluginApp*>(ctx);
+    int s;
+    {
+        MutexLock lock(g_dataMutex);
+        g_state.settings.color = ThemeId;
+        g_state.settingsDirty = true;        // flushed asynchronously by saveDueFiles() — never fsync in callback
+        s = savedPage(g_state.settings.screen);
+        g_state.visible = s;
+    }
+    invalidateScreens(false);                // preserve session brakePeakFrac while forcing theme redraw
+    renderScreen(pluginSink(app), s, kEverything);
+    const unsigned events[] = {90,92,93,94};
+    app->triggerEvent(events[s]);
+    elog("theme switched -> %d (page %d)", ThemeId, s);
     return true;
 }
 
@@ -151,17 +195,31 @@ void addAction(bmw::PluginApp* self, unsigned action, ActionStub stub) {
 void* g_vtbl[2 + kVtblSlots];   // [offset-to-top, typeinfo, slots...] copied from bmw::PluginApp's vtable
 
 bool appOnInit(bmw::PluginApp* self) {
-    g_app = self; // the framework may re-initialize this object after finalize
-    // Action handlers before the base onInit, as entry-aad does.
-    addAction(self, 6, &openRememberedPage);
+    unsigned myGen;
+    {
+        MutexLock lock(g_dataMutex);
+        g_app = self; // the framework may re-initialize this object after finalize
+        myGen = ++g_runGen;
+        if (!g_vtblsReady) {
+            initVtbl(g_subVtbl, &subscribeRun);
+            initVtbl(g_renderVtbl, &renderRun);
+            g_vtblsReady = true;
+        }
+    }
+    // Action handlers before the base onInit, as entry-aad does (strict 1:1 raAction bindings).
+    addAction(self, 6,  &openRememberedPage);
+    addAction(self, 30, &selectTheme<0>);
+    addAction(self, 31, &selectTheme<1>);
+    addAction(self, 32, &selectTheme<2>);
+    addAction(self, 33, &selectTheme<3>);
     bool ok = self->onInit();
     storageStartRun(); resetMaxima(); loadSettings(); loadKept();
     { MutexLock lock(g_dataMutex); g_state.startRun(monoMs()); }
-    invalidateScreens();
+    invalidateScreens(true);
     // Render only Home (page 0, used by previewState 10) during peak boot; pages 1..3 warm up lazily later.
     int written = renderScreen(pluginSink(self), 0, kEverything);
-    initRunnable(g_subRunnable, g_subVtbl, &subscribeRun);
-    post(self, g_subRunnable, kSubscribeDelayMs);
+    releaseRenderer(); // free ~7.6 MB render/3D/zlib buffers right after boot preview until user enters the app
+    postGen(self, g_subSlots, g_subSlotIdx, g_subVtbl, myGen, kSubscribeDelayMs);
     elog("onInit: base onInit -> %d, %d images written, CDS subscription in %u ms", (int)ok, written,
          kSubscribeDelayMs);
     return ok;
@@ -174,10 +232,11 @@ void appOnError(bmw::PluginApp* /*self*/, unsigned code, const bmw::BasicString<
 
 void appOnFinalize(bmw::PluginApp* self) {
     elog("onFinalize");
-    g_app = NULL;                                        // posted Runnables see this and stop
     bool maxDirty;
     {
         MutexLock lock(g_dataMutex);
+        g_app = NULL;                                    // posted Runnables see this and stop
+        ++g_runGen;
         maxDirty = g_state.maxDirty;
     }
     if (maxDirty) saveMaxima(true);

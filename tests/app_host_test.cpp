@@ -102,7 +102,7 @@ int main(int argc, char** argv) {
 
     // Subscribe runs; before hmi.graphicalContext arrives, kVisUnknown must NOT thrash-render in background.
     runPosted();
-    CHECK(!g_fake.posted.empty() && g_fake.posted.back().second == 500);
+    CHECK(!g_fake.posted.empty() && g_fake.posted.back().second == 1000);
     feed("engine.temperature", "{\"engine\":84,\"oil\":92}");
     int beforeHidden = g_fake.bufferStreamsDestroyed;
     for (int i = 0; i < 3; ++i) runPosted();
@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
     feed("engine.temperature", "{\"engine\":95,\"oil\":102}");
     runPosted();
     CHECK_EQ(g_fake.bufferStreamsDestroyed, beforeCarPlay);
-    CHECK(!g_fake.posted.empty() && g_fake.posted.back().second == 500);
+    CHECK(!g_fake.posted.empty() && g_fake.posted.back().second == 1000);
 
     // Another plugin app (appType "4" with unknown or empty title) must also NOT render in background.
     feed("hmi.graphicalContext", "{\"menuTitle\":\"OtherPlugin\",\"appType\":\"4\"}");
@@ -164,9 +164,32 @@ int main(int argc, char** argv) {
     if (entry.stub) entry.stub(entry.object, parcel);
     CHECK(!g_fake.events.empty() && g_fake.events.back() == 92);
 
+    // Theme switching via strict 1:1 raAction 31/32/33/30 updates canvas immediately and persists settings.txt
+    std::string f1Trip;
+    for (unsigned act = 31; act <= 33; ++act) {
+        bmw::ActionDelegate td = g_fake.actions[act];
+        CHECK(td.stub != NULL);
+        if (td.stub) td.stub(td.object, parcel);
+        std::string themedTrip = pixels(1099);
+        CHECK(!themedTrip.empty() && themedTrip != trip);
+        if (act == 32) f1Trip = themedTrip;
+    }
+    // Persist non-default theme (2 = F1 PCU-8D) across onFinalize -> onInit reload!
+    if (g_fake.actions[32].stub) g_fake.actions[32].stub(g_fake.actions[32].object, parcel);
+    runPosted(); // flush settingsDirty -> settings.txt (color=2)
     c.app->onFinalize(); runPosted();
+    CHECK(c.app->onInit());
+    std::string f1Home = pixels(99);
+    CHECK(!f1Home.empty() && f1Home != home); // persisted theme 2 rendered on cold boot!
+    // Reset back to Theme 0 (JCW Ring) and verify clean default home frame matches baseline
+    if (g_fake.actions[30].stub) g_fake.actions[30].stub(g_fake.actions[30].object, parcel);
+    runPosted(); // flush color=0 to settings.txt
+    // Stale-timer re-init regression: finalize -> init WITHOUT draining the old queued Runnable first!
+    c.app->onFinalize();
     CHECK(c.app->onInit()); CHECK(pixels(99) == home); // no cached CDS in a new run
-    runPosted(); CHECK(!g_fake.posted.empty());
+    // Queue now holds stale Runnable(s) from the previous generation + 1 new subscribeRun.
+    // Draining once must drop all stale callbacks and leave exactly 1 active renderRun (never 2x loop).
+    runPosted(); CHECK(g_fake.posted.size() == 1);
     c.app->onFinalize(); runPosted(); c.info->destroy(c.app);
     if(!g_fail) puts("JCW PluginApp lifecycle OK");
     return g_fail ? 1 : 0;

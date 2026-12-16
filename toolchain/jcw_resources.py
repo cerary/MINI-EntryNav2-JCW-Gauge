@@ -13,6 +13,8 @@ from gaugegen.texts import LANGS, TEXTS, ui_lang_of_text_db
 
 # (state, dashboard model, native action, title model, title text ID, focus event)
 PAGES = [(10, 99, 8, 80, 260, 90), (15, 1099, 11, 82, 262, 92), (16, 2099, 13, 83, 263, 93), (17, 3099, 14, 84, 264, 94)]
+# Theme selector submenu: state 18, hmiAction 19 (unique global RHMI ID, never collides with state 15), strict 1:1 raAction 30..33
+THEMES = [(30, 86, 270), (31, 87, 271), (32, 88, 272), (33, 89, 273)]
 
 def node(parent, tag, **attrs):
     return ET.SubElement(parent, tag, {k:str(v) for k,v in attrs.items()})
@@ -25,6 +27,11 @@ def strings(lang):
         262: '油耗与行程',
         263: '性能计时',
         264: '车辆状态',
+        265: '主题风格',
+        270: 'JCW 圆环',
+        271: 'BMW M4 GT4',
+        272: 'F1 PCU-8D',
+        273: 'WRC Rally1',
     }
 
 def xml():
@@ -33,9 +40,13 @@ def xml():
                entryButtonFocusID=32751, insertAfterFocusID=2270, insertStateID=20, text='JCW Gauge')
     node(app,'comment'); node(node(app,'entryButton',action=8,id=1,model=3,imageModel=4,previewModel=22),'properties')
     actions = node(app,'actions'); models = node(app,'models'); events = node(app,'events'); states = node(app,'hmiStates')
-    # Preserve framework callbacks of the v1.0.2 runtime, but never route entry via raAction 6.
+    # Preserve framework callbacks of the v1.0.2 runtime, plus 1:1 theme selector raActions 30..33.
     node(actions,'raAction',id=6)
-    for mid,tid in [(3,1),(47,251)]:
+    node(actions,'hmiAction',id=19,target=18)
+    for aid, mid, tid in THEMES:
+        node(actions,'raAction',id=aid)
+        node(node(models,'textIdModel',id=mid,textId=tid),'synonyms')
+    for mid,tid in [(3,1),(47,251),(85,265)]:
         node(node(models,'textIdModel',id=mid,textId=tid),'synonyms')
     node(models,'imageIdModel',id=4,imageId=56001)
     node(models,'raPreviewModel',id=22,modelType='StatePreview',previewState=10)
@@ -50,10 +61,19 @@ def xml():
             for i,(_,_,native,label,key,_) in enumerate(PAGES):
                 node(opt,'button',action=native,id=610+i,model=label,text=txt[key])
             node(opt,'separator',id=605)
+            node(opt,'button',action=19,id=614,model=85,text=txt[265])
+            node(opt,'separator',id=606)
             node(opt,'label',id=607,model=47)
         image = node(node(state,'components'),'image',id=mid+200,model=mid)
         p = node(image,'properties')
         for key,value in [(2,'false'),(3,'true'),(9,1280),(10,480),(20,0),(21,0)]: node(p,'property',id=key,value=value)
+    # State 18: Theme selector submenu (native buttons, 1:1 raActions 30..33)
+    tstate = node(states,'hmiState',id=18,parentId=10,text=txt[265],textModel=85)
+    tcomps = node(tstate,'components')
+    for i, (aid, mid, tid) in enumerate(THEMES):
+        node(tcomps,'button',action=aid,id=620+i,model=mid,text=txt[tid])
+    node(tcomps,'separator',id=625)
+    node(tcomps,'label',id=626,model=47)
     ET.indent(root, space='  ')
     return ET.tostring(root,encoding='utf-8',xml_declaration=True) + b'\n'
 

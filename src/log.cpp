@@ -4,6 +4,7 @@
 // switches it on). Host tests: stderr.
 #include <dirent.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -33,11 +34,11 @@ const UsbRoot kUsbRoots[] = { { "/media", "" }, { "/mnt", "" }, { "/run/media", 
 const UsbRoot kUsbRoots[] = { { "/fs", "usb" }, { "/mnt", "umass" } };
 #endif
 
-// <stick>/gauge-app.log of the first stick that already holds that file. Looked up at most every 5 s.
+// <stick>/gauge-app.log of the first stick that already holds that file. Looked up at most every 30 s.
 bool usbLogPath(char* out, size_t n) {
     MutexLock lock(g_logMutex);
     time_t now = time(NULL);
-    if (!g_logChecked || now - g_logChecked >= 5 || now < g_logChecked) {
+    if (!g_logChecked || now - g_logChecked >= 30 || now < g_logChecked) {
         g_logChecked = now;
         g_logPath[0] = 0;
         for (size_t r = 0; r < GA_COUNT(kUsbRoots) && !g_logPath[0]; ++r) {
@@ -85,10 +86,21 @@ long monoSec() {
     return (long)ts.tv_sec;
 }
 
-long monoMs() {
+static pthread_once_t g_monoOnce = PTHREAD_ONCE_INIT;
+static time_t g_monoOriginSec = 0;
+
+static void initMonoOrigin() {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (long)ts.tv_sec * 1000L + (long)(ts.tv_nsec / 1000000);
+    g_monoOriginSec = ts.tv_sec;
+}
+
+long monoMs() {
+    pthread_once(&g_monoOnce, &initMonoOrigin);
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    // Offset from process start via pthread_once so 32-bit signed long never overflows after 24.85 days.
+    return (long)(ts.tv_sec - g_monoOriginSec) * 1000L + (long)(ts.tv_nsec / 1000000);
 }
 
 void elog(const char* fmt, ...) {

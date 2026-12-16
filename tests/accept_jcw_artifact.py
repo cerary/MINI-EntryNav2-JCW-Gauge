@@ -37,11 +37,15 @@ def audit(path):
         actions = {a.get('id'): a.get('target') for a in xml.iter('hmiAction')}
         require(actions.get('8') == '10', 'home must target state 10')
         states = {s.get('id'): s for s in xml.iter('hmiState')}
-        require(set(states) == {'10','15','16','17'}, f'unexpected native states: {list(states)}')
+        require(set(states) == {'10','15','16','17','18'}, f'unexpected native states: {list(states)}')
         targets = {actions.get(b.get('action')) for b in states['10'].findall('./optionComponents/button')}
-        require({'10','15','16','17'} <= targets, 'OPTION menu does not expose all four pages by native actions')
+        require({'10','15','16','17','18'} <= targets, 'OPTION menu does not expose all four pages + theme menu by native actions')
         opt_tail = [(c.tag, c.get('id'), c.get('model')) for c in states['10'].findall('./optionComponents/*')[4:]]
-        require(opt_tail == [('separator','605',None), ('label','607','47')], f'unexpected OPTION footer: {opt_tail}')
+        require(opt_tail == [('separator','605',None), ('button','614','85'), ('separator','606',None), ('label','607','47')], f'unexpected OPTION footer: {opt_tail}')
+        theme_actions = [b.get('action') for b in states['18'].findall('./components/button')]
+        require(theme_actions == ['30','31','32','33'], f'unexpected theme selector buttons: {theme_actions}')
+        all_ids = [el.get('id') for el in xml.iter() if el.tag != 'property' and el.get('id') is not None]
+        require(len(all_ids) == len(set(all_ids)), f'duplicate global RHMI IDs in GaugeApp.xml')
         for state, model in [('10','99'),('15','1099'),('16','2099'),('17','3099')]:
             require(any(i.get('model') == model for i in states[state].findall('./components/image')), f'missing image sink: {state}/{model}')
         so = payload['libGaugeApp.so']

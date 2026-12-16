@@ -12,8 +12,8 @@ CXX ?= g++
 WARN := -Wall -Wextra
 NBT_DATA := $(abspath $(OUT))/nbt-data
 EN2_DATA := $(abspath $(OUT))/entrynav2-data
-PLUGIN_SRC := $(addprefix ../src/,engine_data.cpp cds.cpp render.cpp jcw_draw.cpp frames.cpp storage.cpp log.cpp)
-SRC := $(PLUGIN_SRC) $(wildcard ../src/*.hpp) ../res/jcw-native/atlas.inc
+PLUGIN_SRC := $(addprefix ../src/,engine_data.cpp cds.cpp render.cpp jcw_draw.cpp jcw_themes.cpp frames.cpp storage.cpp log.cpp)
+SRC := $(PLUGIN_SRC) $(wildcard ../src/*.hpp) ../res/jcw-native/atlas.inc ../res/jcw-native/race_atlas.inc
 
 ifeq ($(shell uname -s),Darwin)
 HOST_SO_FLAGS := -Wl,-undefined,dynamic_lookup

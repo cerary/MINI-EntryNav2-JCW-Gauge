@@ -6,10 +6,10 @@
 #include <stdio.h>
 #include <string.h>
 namespace {
-const int bytes = 1280 * 480 * 3;
+const int bytes = 1280 * 480 * 4;
 unsigned char a[bytes], b[bytes];
 unsigned pixel(const unsigned char *p, int x, int y) {
-  p += 3 * (1280 * y + x);
+  p += 4 * (1280 * y + x);
   return (unsigned(p[0]) << 16) | (p[1] << 8) | p[2];
 }
 void set(jcw::View &v, int i, double value) {

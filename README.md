@@ -37,10 +37,13 @@
 
 ## 二、核心特点（相比上游原版的全面重构与真车标定）
 
-### 1. 自研同心圆纯 C++ 原生软渲染引擎（彻底告别静态小图拼接）
-- **完全自研原生绘制管线**：摒弃上游预生成静态切片包（`GaugeApp_frames.bin`），从零编写 [src/jcw_draw.cpp](src/jcw_draw.cpp) 与 [src/jcw_png.hpp](src/jcw_png.hpp)，在 `1280×480` 透明 RGBA 画布上实时生成抗锯齿同心弧条、温区平滑渐变色、峰值金标、二维 G 值点阵与动态方向盘模拟盘。
-- **贴合 MINI 物理圆屏光学中心**：所有同心圆弧与中央仪表盘围绕 MINI F56 中控屏物理圆心（`centerX = 542`）对称排布，点亮后与外圈原厂 LED 氛围灯环浑然一体。
-- **全中文内置字形图集**：通过 [res/jcw-native/make_atlas.py](res/jcw-native/make_atlas.py) 离线将 Noto Sans SC Regular 预光栅化为 4-bit 覆盖率字形图集（[res/jcw-native/atlas.inc](res/jcw-native/atlas.inc)），编译进 `.so`，**不依赖车机系统字体，无中文乱码或缺字**。
+### 1. 四套内置独立主题 + 3D 同心圆与专业赛车软渲染引擎（`JCW-1.1.0`）
+- **四套风格一键切换（OPTION → 主题风格，持久化记忆）**：
+  - **JCW 圆环（默认）**：围绕 MINI F56 中控屏物理圆心（`centerX = 542`）对称排布的 **7 弧 3D 同心圆**（左 3 弧：油门/制动、发动机转速 `0–7000 rpm`、挡位；中央：黑曜石 G-FORCE 点阵表；右 4 弧：机油、冷却液、扭矩、功率），3D 金属表圈 + 暗色透底磨砂，天然适配 ID5 深黑与 ID6 灰蓝/黑底主题。
+  - **BMW M4 GT4（Bosch DDU）**：高对比工业数据矩阵 + 顶部 14 颗紧凑换挡 LED + 左右 4+4 固定丝印状态灯柱 + 超温全宽红色告警横幅。
+  - **F1 PCU-8D**：纯黑 1px 纯白共享顶格网 + 顶部 15 颗 5-5-5 换挡灯 + 3+3 耳翼警告灯 + 左右全高 `THR`/`BRK` 双竖柱。
+  - **WRC Rally1**：`STAGE / ROAD` 赛段标 + 12 块粗犷矩形换挡块 + 3px 粗白硬核线条 + `184px` 绿→红变色巨字挡位。
+- **全开源内置字形图集**：[res/jcw-native/atlas.inc](res/jcw-native/atlas.inc) 与 [res/jcw-native/race_atlas.inc](res/jcw-native/race_atlas.inc) 100% 由官方 SIL OFL 1.1 **Noto Sans SC** 与 **Barlow Condensed Bold** 预光栅化为等宽 4-bit 覆盖率字形图集并编译进 `.so`，**不依赖车机系统字体，无中文乱码或缺字**。
 
 ### 2. 按 2021 MINI F56 JCW（B48）真车总线逐项重新校准
 实车采集 22 路 CDS 原始数据后，针对原厂数据特性逐项做了工程标定：
@@ -50,16 +53,16 @@
 - **喷油脉冲油耗即开即显 + 油箱液位精校**（[src/drive_stats.hpp](src/drive_stats.hpp)）：针对 B48 发动机配置默认喷油计数系数 `1.0 μL/step`，首次安装上车即实时显示瞬时油耗、本次均耗与已耗燃油；后台持续累计油箱液位变化（≥ 8 L 后自动完成自校准并持久化至 `fuel-cal.txt`）。
 - **纵向 G 值缺失自动微分补算**：当 `driving.acceleration.longitudinal` 返回原厂无效哨兵值 `65535.00` 时，自动由 `driving.speedActual` 微分平滑推算纵向加速度，保证 G 值圆盘四向完整且刹车融合始终可用。
 
-### 3. 面向车机长期稳定的低负载架构（`JCW-1.0.3` 实车 50+ 分钟零重启验证）
-由于 `libGaugeApp.so` 直接运行在 `HmiMain3D` 进程内部（双核 Cortex-A15 平台），`JCW-1.0.3` 做了系统级性能瘦身：
-- **彻底杜绝后台偷画**：独立解析 `hmi.graphicalContext` 的 `menuTitle` 与 `appType`（兼容字符串与数字），开机静默不轮询；一旦切到 CarPlay、倒车影像、原厂菜单、`驾驶体验开关`、`选项` 或 `MINI 互联应用`，立刻切入 `kVisOther` **零绘图、零压缩、零 Etch 图片推送**，定时器自动退避至 `500 ms`（2 Hz 轻量空巡）。
-- **前台 `5 FPS`（`200 ms`）+ 显示精度量化去重 + G 值拖尾节流**：前台帧率对齐原车 CDS 刷新节拍；比较帧差异前按界面实际显示精度量化（过滤小数位抖动），无实质变化不重绘；G 值拖尾收敛至 `4 s` 且无新数据时按 `400 ms` 节流。
-- **持久化复用 `zlib` 压缩流**：[src/jcw_png.hpp](src/jcw_png.hpp) 通过 `jcw::Encoder` 复用单个 `z_stream`（每帧仅调用 `deflateReset`），彻底消除每帧 `~256 KB` 的 `malloc/free` 堆抖动，避免 `HmiMain3D` 内存碎片与 RSS 膨胀。
-- **开机错峰渲染 + 去周期 `fsync()` 阻塞**：`onInit()` 仅首帧绘制主页（供入口预览），次页 `1..3` 错峰/按需渲染；周期统计落盘间隔放宽至 `300 s` 且去掉周期 `fsync()`（仅 `settings.txt`、`app-guard` 与退出 `onFinalize` 保留 `fsync()`）。
+### 3. 面向车机长期稳定的零常驻低负载架构（`JCW-1.1.0`）
+由于 `libGaugeApp.so` 直接运行在 `HmiMain3D` 进程内部（双核 Cortex-A15 平台），`JCW-1.1.0` 做了系统级性能与内存瘦身：
+- **彻底杜绝后台偷画 + 后台 0 KB 渲染内存常驻**：独立解析 `hmi.graphicalContext` 的 `menuTitle` 与 `appType`（兼容字符串与数字）；一旦切到 CarPlay、倒车影像、原厂菜单、`选项` 或 `MINI 互联应用`，立刻切入 `kVisOther` **零绘图、零压缩、零 Etch 图片推送**，定时器退避至 **`1000 ms`（1 Hz）**，并**立即释放全部按需分配的 RGBA/PNG/zlib/3D 静态缓冲（约 `7.6 MB -> 0 KB`）**。
+- **前台 `5 FPS`（`200 ms`）+ 显示精度量化去重 + 静态 3D 底图缓存**：前台帧率对齐原车 CDS 刷新节拍；按界面显示精度量化过滤抖动（赛车主题次级页外壳 LED 亦按真实阈值离散化）；`JCW 圆环` 3D 底图整帧缓存，三大赛车主题单帧 PNG 仅 `53–75 KB`（算力开销仅为圆环模式的 1/4）。
+- **持久化复用 `zlib` 压缩流 + 防重入与并发加固**：[src/jcw_png.hpp](src/jcw_png.hpp) 复用单个 `z_stream` 消除每帧堆抖动；`monoMs()` 采用 `pthread_once` 启动原点偏移防 32 位 24.85 天溢出；`StandInRunnable` 绑定不可变代际令牌杜绝重入双循环。
+- **开机错峰渲染 + 去周期 `fsync()` 阻塞**：`onInit()` 首帧画完入口预览后立即释放缓冲，次页 `1..3` 错峰/按需渲染；周期统计落盘间隔 `300 s` 且取消周期 `fsync()`（`settings.txt`、`app-guard` 与退出 `onFinalize` 保留完整原子写校验与 `fsync()`）。
 - **双重防变砖安全机制**：内置 `app-guard`（120 秒内连续异常重启 3 次自动熔断停用）与免卸载熔断开关（存在 `/var/local/data/GaugeApp/app.disable` 即开机静默退出）。
 
 ### 4. 现代化离线可复现交叉构建链（Zig + `llvm-ifs`）
-- 无需配置老旧 Ubuntu 12.04 Docker 环境，直接通过 [toolchain/jcw_arm.py](toolchain/jcw_arm.py) 配合 Zig (`arm-linux-gnueabihf.2.15`, `cortex_a15+neon`) 与 `llvm-ifs` 对照原车 `runtime.tar` 编译打包，并对最终 `.so` 逐一验证全部 **67 项强符号导入**（含 12 个 BMW Framework 符号与 `Runnable` vtable）。
+- 无需配置老旧 Ubuntu 12.04 Docker 环境，直接通过 [toolchain/jcw_arm.py](toolchain/jcw_arm.py) 配合 Zig (`arm-linux-gnueabihf.2.15`, `cortex_a15+neon`) 与 `llvm-ifs` 对照原车 `runtime.tar` 编译打包，并对最终 `.so` 逐一验证全部 **72 项强符号导入**（含 12 个 BMW Framework 符号与 `Runnable` vtable）与 RHMI XML 全局 ID 唯一性。
 
 ---
 
@@ -176,7 +179,8 @@ python3 tests/accept_jcw_artifact.py dist/EntryNav2/JCW-1280x480/GaugeApp.tar
 
 | 版本 | 核心更新内容 |
 |---|---|
-| **`JCW-1.0.3`**（当前稳定版） | • **彻底杜绝后台偷画**：精准解析 `hmi.graphicalContext` 的 `menuTitle` 与 `appType`（兼容字符串/数字），切到 CarPlay、倒车影像、原厂菜单、`选项`、`MINI 互联应用` 时立刻停绘，并降为 `500 ms` 轻量空巡。<br>• **系统级性能瘦身**：前台帧率优化为 `200 ms (5 FPS)`，加入按显示精度量化去重、G 值拖尾 `4 s / 400 ms` 节流、持久化 `zlib` 流复用（消除每帧 256 KB 堆分配）、开机仅画主页错峰初始化，以及周期统计 `300 s` 原子落盘（取消周期 `fsync()` 阻塞）。<br>• **方向盘转角符号校准**：将 `kSteerSign` 标定为 `-1.0`，第 4 页方向盘旋转、12 点红标、蓝弧与左右文字与实车完全对齐。<br>• **实车稳定性验证**：2021 MINI F56 JCW 配合 `mini-entrynav2-carplay-hud` 连续不插线行驶 50+ 分钟零重启、零异常通过。 |
+| **`JCW-1.1.0`**（当前最新） | • **四套主题原生切换**：OPTION 菜单新增「主题风格」子页（`hmiState 18`），支持 **JCW 圆环（7 弧 3D 含转速）**、**BMW M4 GT4（Bosch DDU）**、**F1 PCU-8D** 与 **WRC Rally1** 四套独立主题一键切换并持久化记忆。<br>• **全量统一 SIL OFL 1.1 字形图集**：重生成统一字重/基线的 `atlas.inc`（Noto Sans SC）并新增等宽赛车数字图集 `race_atlas.inc`（Noto Sans SC + Barlow Condensed Bold），消除字形大小/基线不一致。<br>• **后台 0 KB 内存瘦身与并发加固**：`rgb/png/zlib/3D` 缓冲改为按需分配并在启动预览后/退后台时全量释放（`~7.6 MB -> 0 KB`），后台轮询降为 `1000 ms (1 Hz)`，U 盘日志目录扫描放宽至 `30 s`；修复 `monoMs()` 32 位溢出与 `pthread_once` 并发保护、每 `Runnable` 绑定不可变代际令牌防重入双循环，并补齐 RHMI XML 全局 ID 唯一性断言与 ASan/UBSan 144 帧极值压测。 |
+| **`JCW-1.0.3`** | • 彻底杜绝后台偷画、前台 `200 ms (5 FPS)` 量化去重、持久化 `zlib` 复用、方向盘转角符号校准（`kSteerSign = -1.0`）及 50+ 分钟不插线实车零重启验证。 |
 | **`JCW-1.0.2`** | • 完成 MINI F56 JCW 专属 4 页全中文原生 `1280×480` 同心圆软渲染引擎重构、内置 Noto Sans SC 字形图集、F56 刹车融合标定、B48 默认油耗系数直显及 Zig + `llvm-ifs` 离线构建链。 |
 | **`v1.0.0 ~ v1.0.2`（上游）** | • 上游 [MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2](https://github.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2) 原版多页切片框架与 NBT Evo / EntryNav2 插件加载基础设施。 |
 
@@ -186,7 +190,7 @@ python3 tests/accept_jcw_artifact.py dist/EntryNav2/JCW-1280x480/GaugeApp.tar
 
 - **上游与社区致谢**：
   - [MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2](https://github.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2)（原版 RHMI PluginApp 框架、CDS 解析基础与安装脚本）
-  - [Noto Sans SC](https://github.com/notofonts/noto-cjk)（SIL Open Font License 1.1，用于编译期生成 `atlas.inc` 字形图集）
+  - [Noto Sans SC](https://github.com/notofonts/noto-cjk) & [Barlow Condensed](https://github.com/jpt/barlow)（SIL Open Font License 1.1，用于编译期生成 `atlas.inc` / `race_atlas.inc` 字形图集）
 - **开源许可协议**：本项目代码遵循 **[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)**（见源码头部 SPDX 声明）：
   - ✅ **允许**：个人学习、技术研究、自车非商业使用与非商业二次开发（须保留版权与许可声明）。
   - ❌ **严禁商用**：禁止用于任何收费刷机/安装、商业打包或商业集成用途。

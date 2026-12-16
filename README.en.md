@@ -37,10 +37,13 @@ A native **MINI F56 JCW** sport instrumentation `PluginApp` (`libGaugeApp.so`) r
 
 ## 2. Key Highlights & Deep Refactoring Over Upstream
 
-### 1. Custom Native C++ Concentric RGBA Software Renderer
-- **Zero Static Frame Packs**: Replaces upstream tiled frame packs (`GaugeApp_frames.bin`) with a custom C++98 software renderer ([src/jcw_draw.cpp](src/jcw_draw.cpp) + [src/jcw_png.hpp](src/jcw_png.hpp)) drawing anti-aliased concentric arcs, smooth temperature color ramps, golden peak tick marks, 2D G-force trail plots, and a live rotating steering wheel on a `1280×480` transparent RGBA canvas.
-- **Centered on MINI's Physical Ring**: Concentric arc radii are centered at `centerX = 542` to visually align with the MINI F56 circular bezel and ambient LED ring.
-- **Compiled Chinese/CJK Glyph Atlas**: Uses an offline 4-bit coverage atlas ([res/jcw-native/atlas.inc](res/jcw-native/atlas.inc)) rasterized from Noto Sans SC Regular — zero runtime font loading and crisp CJK rendering regardless of head-unit font sets.
+### 1. Four Built-in Themes: 3D Concentric JCW Ring + 3 Motorsport Displays (`JCW-1.1.0`)
+- **Switchable via `OPTION → 主题风格` (`hmiState 18`, persisted to `settings.txt`)**:
+  - **JCW Ring (`JCW 圆环`, default)**: 7-arc symmetric 3D concentric sport monitor centered at MINI F56's physical optical center (`centerX = 542`) — Left 3 arcs (Throttle/Brake, Engine RPM `0–7000`, Gear), Center obsidian G-FORCE dot matrix, Right 4 arcs (Oil, Coolant, Torque, Power) — designed to blend cleanly across ID5 dark and ID6 grey-blue/dark themes.
+  - **BMW M4 GT4 (Bosch DDU)**: High-contrast motorsport grid, 14-LED compact top shift bar, 4+4 side status LEDs, and full-width red over-temp alarm banner.
+  - **F1 PCU-8D**: Pure black 1px crisp white shared grid, 15-LED (5-5-5) shift bar, 3+3 wing alert LEDs, and full-height `THR`/`BRK` vertical bars.
+  - **WRC Rally1**: `STAGE / ROAD` badge, 12 chunky shift blocks, bold 3px white lines, and `184px` green-to-red oversized gear readout.
+- **100% Open-Source Compiled Glyph Atlases**: [res/jcw-native/atlas.inc](res/jcw-native/atlas.inc) and [res/jcw-native/race_atlas.inc](res/jcw-native/race_atlas.inc) are pre-rasterized from SIL OFL 1.1 **Noto Sans SC** and **Barlow Condensed Bold** into 4-bit coverage atlases with tabular numerals — zero runtime font dependencies.
 
 ### 2. Real-Vehicle Telemetry Calibration on 2021 MINI F56 JCW (B48)
 Every sensor mapping was verified and tuned against live F56 EntryNav2 CDS captures:
@@ -50,16 +53,15 @@ Every sensor mapping was verified and tuned against live F56 EntryNav2 CDS captu
 - **Instant B48 Fuel Consumption + Tank Auto-Calibration** ([src/drive_stats.hpp](src/drive_stats.hpp)): Ships with a sensible B48 default injector pulse factor (`1.0 μL/step`) for immediate live fuel readout from mile zero, while automatically refining calibration against tank-level deltas (≥ 8 L) and persisting to `fuel-cal.txt`.
 - **Speed-Derived Longitudinal G Fallback**: Automatically computes smoothed longitudinal acceleration from `driving.speedActual` whenever `driving.acceleration.longitudinal` reports the invalid sentinel `65535.00`.
 
-### 3. Production-Grade Low-Load Architecture (`JCW-1.0.3`, 50+ Min Car-Verified)
-Because `libGaugeApp.so` runs directly inside `HmiMain3D` on a dual-core Cortex-A15, `JCW-1.0.3` minimizes CPU, memory, and eMMC impact:
-- **Strict Zero-Background Rendering**: Parses both `menuTitle` and `appType` (string or integer) from `hmi.graphicalContext`. Switching to CarPlay, Reverse Camera, OEM menus, `OPTION`, or `MINI Connected` immediately switches to `kVisOther` (**0 draws, 0 PNG encodes, 0 Etch calls**) and backs off the timer to a lightweight `500 ms` (2 Hz) idle check.
-- **5 FPS Active Cadence (`200 ms`) + Display-Resolution Quantization**: Matches OEM CDS telemetry cadence, quantizes comparison snapshots to visible display precision to suppress sub-pixel jitter redraws, and throttles G-trail fade to `4 s` / `400 ms`.
-- **Persistent `zlib` Stream Reuse**: [src/jcw_png.hpp](src/jcw_png.hpp) keeps a single `z_stream` via `deflateReset()` (`jcw::Encoder`), eliminating ~256 KB per-frame `malloc/free` churn inside `HmiMain3D`.
-- **Staggered Boot & Non-Blocking Persistence**: `onInit()` renders only the Home preview (`page 0`) during boot peak; periodic stats saves run every `300 s` via atomic `tmp → rename` without blocking `HmiMain3D` on `fsync()` (`settings.txt`, `app-guard`, and `onFinalize` retain `fsync()`).
+### 3. Production-Grade Zero-Idle-RAM Architecture (`JCW-1.1.0`)
+Because `libGaugeApp.so` runs directly inside `HmiMain3D` on a dual-core Cortex-A15, `JCW-1.1.0` minimizes CPU, RAM, and eMMC impact:
+- **Zero-Background Rendering & `0 KB` Idle Render RAM**: Parses both `menuTitle` and `appType` from `hmi.graphicalContext`. Switching to CarPlay, Reverse Camera, OEM menus, `OPTION`, or `MINI Connected` immediately enters `kVisOther` (**0 draws, 0 PNG encodes, 0 Etch IPC**), backs off the timer to **`1000 ms` (1 Hz)**, and frees all on-demand RGBA/PNG/zlib/3D backdrop buffers (`~7.6 MB -> 0 KB`).
+- **5 FPS Active Cadence (`200 ms`) + Quantized Dirty-Diff + Cached 3D Backdrop**: Suppresses sub-precision redraws (including threshold-discretized bezel LEDs on secondary motorsport pages); the 3 motorsport themes encode to just `53–75 KB` per frame (~4× lighter than the 3D ring theme).
+- **Concurrency & Re-init Hardening**: Persistent `zlib` stream reuse, `pthread_once` process-origin `monoMs()` avoiding 32-bit 24.85-day overflow, per-`Runnable` immutable generation tokens preventing duplicate timer loops on `onFinalize -> onInit`, and strict atomic write error checking.
 - **Built-in Safety Guards**: `app-guard` auto-disables after 3 crashes within 120s, and `/var/local/data/GaugeApp/app.disable` provides a zero-uninstall kill switch without touching read-only `/`.
 
 ### 4. Reproducible Offline Cross-Build Toolchain (Zig + `llvm-ifs`)
-- Compiles ARMv7 hard-float (`arm-linux-gnueabihf.2.15`, `cortex_a15+neon`) directly via [toolchain/jcw_arm.py](toolchain/jcw_arm.py) against your head unit's `runtime.tar` with no legacy Ubuntu 12.04 Docker container required, verifying all **67 strong dynamic imports** (12 BMW framework symbols + `Runnable` vtable).
+- Compiles ARMv7 hard-float (`arm-linux-gnueabihf.2.15`, `cortex_a15+neon`) directly via [toolchain/jcw_arm.py](toolchain/jcw_arm.py) against your head unit's `runtime.tar` with no legacy Ubuntu 12.04 Docker container required, verifying all **72 strong dynamic imports** (12 BMW framework symbols + `Runnable` vtable) and global RHMI XML ID uniqueness.
 
 ---
 
@@ -127,7 +129,7 @@ The output package is `dist/EntryNav2/JCW-1280x480/GaugeApp.tar` (install with t
 
 ## 5. Credits & License
 
-- **Upstream & Font Credits**: [MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2](https://github.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2) and [Noto Sans SC](https://github.com/notofonts/noto-cjk) (SIL OFL 1.1).
+- **Upstream & Font Credits**: [MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2](https://github.com/MGD4096/Gauge-App-for-NBTEvo-and-EntryNav2), [Noto Sans SC](https://github.com/notofonts/noto-cjk), and [Barlow Condensed](https://github.com/jpt/barlow) (SIL OFL 1.1).
 - **License**: **[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)** — personal, educational, and noncommercial use only. **Commercial use is strictly prohibited.**
 
 > **If you like this project, please drop a Star ⭐!**
