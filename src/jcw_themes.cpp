@@ -184,7 +184,7 @@ void fmtDuration(const View &v, char *out, size_t n) {
 }
 
 void drawCredit(Canvas &p, int xRight, int yMid) {
-  p.text(xRight, yMid, "Open Source · Built by TAO", 11, 0x525e6e, 1);
+  p.text(xRight, yMid, "Built By TAO · Github.com/cerary", 11, 0x525e6e, 1);
 }
 
 int screenToPage(int screen) {

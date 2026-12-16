@@ -22,7 +22,7 @@ def node(parent, tag, **attrs):
 def strings(lang):
     return {
         1: 'JCW Gauge',
-        251: '开源 Built By TAO',
+        251: 'Built By TAO · Github.com/cerary',
         260: '运动仪表',
         262: '油耗与行程',
         263: '性能计时',

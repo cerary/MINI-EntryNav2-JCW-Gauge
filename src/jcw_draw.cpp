@@ -564,7 +564,7 @@ void gaugeDynamic(Canvas &p, const View &v, int id, int peak, double r, int side
 }
 
 void watermark(Canvas &p) {
-  p.text(p.cx + 506, height - 20, "Open Source · Built by TAO", 12, 0x96a3b2, 0, 155);
+  p.text(p.cx + 506, height - 20, "Built By TAO · Github.com/cerary", 12, 0x96a3b2, 0, 155);
 }
 
 // ---- Page 0: Home (7-Arc Symmetric Sport Monitor) -------------------------------------------------------------------
